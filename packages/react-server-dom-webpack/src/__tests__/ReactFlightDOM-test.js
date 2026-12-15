@@ -19,6 +19,7 @@ global.TextEncoder = require('util').TextEncoder;
 global.TextDecoder = require('util').TextDecoder;
 
 let act;
+let serverAct;
 let use;
 let clientExports;
 let clientExportsESM;
@@ -33,12 +34,9 @@ let ReactServerDOMServer;
 let ReactServerDOMStaticServer;
 let ReactServerDOMClient;
 let ReactDOMFizzServer;
-let ReactDOMStaticServer;
 let Suspense;
 let ErrorBoundary;
 let JSDOM;
-let ReactServerScheduler;
-let reactServerAct;
 let assertConsoleErrorDev;
 
 describe('ReactFlightDOM', () => {
@@ -48,11 +46,13 @@ describe('ReactFlightDOM', () => {
     // condition
     jest.resetModules();
 
+    // Some of the tests pollute the head.
+    document.head.innerHTML = '';
+
     JSDOM = require('jsdom').JSDOM;
 
-    ReactServerScheduler = require('scheduler');
-    patchSetImmediate(ReactServerScheduler);
-    reactServerAct = require('internal-test-utils').act;
+    patchSetImmediate();
+    serverAct = require('internal-test-utils').serverAct;
 
     // Simulate the condition resolution
     jest.mock('react', () => require('react/react.react-server'));
@@ -60,13 +60,11 @@ describe('ReactFlightDOM', () => {
     FlightReactDOM = require('react-dom');
 
     jest.mock('react-server-dom-webpack/server', () =>
-      require('react-server-dom-webpack/server.node.unbundled'),
+      require('react-server-dom-unbundled/server.node'),
     );
-    if (__EXPERIMENTAL__) {
-      jest.mock('react-server-dom-webpack/static', () =>
-        require('react-server-dom-webpack/static.node.unbundled'),
-      );
-    }
+    jest.mock('react-server-dom-webpack/static', () =>
+      require('react-server-dom-unbundled/static.node'),
+    );
     const WebpackMock = require('./utils/WebpackMock');
     clientExports = WebpackMock.clientExports;
     clientExportsESM = WebpackMock.clientExportsESM;
@@ -74,9 +72,7 @@ describe('ReactFlightDOM', () => {
     webpackMap = WebpackMock.webpackMap;
 
     ReactServerDOMServer = require('react-server-dom-webpack/server');
-    if (__EXPERIMENTAL__) {
-      ReactServerDOMStaticServer = require('react-server-dom-webpack/static');
-    }
+    ReactServerDOMStaticServer = require('react-server-dom-webpack/static');
 
     // This reset is to load modules for the SSR/Browser scope.
     jest.unmock('react-server-dom-webpack/server');
@@ -91,7 +87,9 @@ describe('ReactFlightDOM', () => {
     Suspense = React.Suspense;
     ReactDOMClient = require('react-dom/client');
     ReactDOMFizzServer = require('react-dom/server.node');
-    ReactDOMStaticServer = require('react-dom/static.node');
+    jest.mock('react-server-dom-webpack/client', () =>
+      require('react-server-dom-webpack/client.browser'),
+    );
     ReactServerDOMClient = require('react-server-dom-webpack/client');
 
     ErrorBoundary = class extends React.Component {
@@ -110,17 +108,6 @@ describe('ReactFlightDOM', () => {
       }
     };
   });
-
-  async function serverAct(callback) {
-    let maybePromise;
-    await reactServerAct(() => {
-      maybePromise = callback();
-      if (maybePromise && typeof maybePromise.catch === 'function') {
-        maybePromise.catch(() => {});
-      }
-    });
-    return maybePromise;
-  }
 
   async function readInto(
     container: Document | HTMLElement,
@@ -172,6 +159,23 @@ describe('ReactFlightDOM', () => {
     };
   }
 
+  function createUnclosingStream(
+    stream: ReadableStream<Uint8Array>,
+  ): ReadableStream<Uint8Array> {
+    const reader = stream.getReader();
+
+    const s = new ReadableStream({
+      async pull(controller) {
+        const {done, value} = await reader.read();
+        if (!done) {
+          controller.enqueue(value);
+        }
+      },
+    });
+
+    return s;
+  }
+
   const theInfinitePromise = new Promise(() => {});
   function InfiniteSuspend() {
     throw theInfinitePromise;
@@ -193,7 +197,10 @@ describe('ReactFlightDOM', () => {
             node.tagName !== 'TEMPLATE' &&
             node.tagName !== 'template' &&
             !node.hasAttribute('hidden') &&
-            !node.hasAttribute('aria-hidden'))
+            !node.hasAttribute('aria-hidden') &&
+            // Ignore the render blocking expect
+            (node.getAttribute('rel') !== 'expect' ||
+              node.getAttribute('blocking') !== 'render'))
         ) {
           const props = {};
           const attributes = node.attributes;
@@ -729,7 +736,7 @@ describe('ReactFlightDOM', () => {
     function dotting() {
       return ClientModule.Component.deep;
     }
-    expect(dotting).toThrowError(
+    expect(dotting).toThrow(
       'Cannot access Component.deep on the server. ' +
         'You cannot dot into a client module from a server component. ' +
         'You can only pass the imported name through.',
@@ -744,7 +751,7 @@ describe('ReactFlightDOM', () => {
       const mod = await ClientModule;
       return await Promise.resolve(mod.Component);
     }
-    await expect(awaitExport()).rejects.toThrowError(
+    await expect(awaitExport()).rejects.toThrow(
       `Cannot await or return from a thenable. ` +
         `You cannot await a client module from a server component.`,
     );
@@ -758,7 +765,7 @@ describe('ReactFlightDOM', () => {
     function read() {
       return ClientModule[symbol];
     }
-    expect(read).toThrowError(
+    expect(read).toThrow(
       'Cannot read Symbol exports. ' +
         'Only named exports are supported on a client module imported on the server.',
     );
@@ -783,7 +790,7 @@ describe('ReactFlightDOM', () => {
     <ClientModule.Component key="this adds instrumentation" />;
   });
 
-  it('throws when accessing a Context.Provider below the client exports', () => {
+  it('does not throw when accessing a Context.Provider from client exports', () => {
     const Context = React.createContext();
     const ClientModule = clientExports({
       Context,
@@ -791,11 +798,60 @@ describe('ReactFlightDOM', () => {
     function dotting() {
       return ClientModule.Context.Provider;
     }
-    expect(dotting).toThrowError(
-      `Cannot render a Client Context Provider on the Server. ` +
-        `Instead, you can export a Client Component wrapper ` +
-        `that itself renders a Client Context Provider.`,
+    expect(dotting).not.toThrow();
+  });
+
+  it('can render a client Context.Provider from a server component', async () => {
+    // Create a context in a client module
+    const TestContext = React.createContext('default');
+    const ClientModule = clientExports({
+      TestContext,
+    });
+
+    // Client component that reads context
+    function ClientConsumer() {
+      const value = React.useContext(TestContext);
+      return <span>{value}</span>;
+    }
+    const {ClientConsumer: ClientConsumerRef} = clientExports({ClientConsumer});
+
+    function Print({response}) {
+      return use(response);
+    }
+
+    function App({response}) {
+      return (
+        <Suspense fallback={<h1>Loading...</h1>}>
+          <Print response={response} />
+        </Suspense>
+      );
+    }
+
+    // Server component that provides context
+    function ServerApp() {
+      return (
+        <ClientModule.TestContext.Provider value="from-server">
+          <div>
+            <ClientConsumerRef />
+          </div>
+        </ClientModule.TestContext.Provider>
+      );
+    }
+
+    const {writable, readable} = getTestStream();
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(<ServerApp />, webpackMap),
     );
+    pipe(writable);
+    const response = ReactServerDOMClient.createFromReadableStream(readable);
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App response={response} />);
+    });
+
+    expect(container.innerHTML).toBe('<div><span>from-server</span></div>');
   });
 
   it('should progressively reveal server components', async () => {
@@ -1365,6 +1421,95 @@ describe('ReactFlightDOM', () => {
     expect(reportedErrors).toEqual([]);
   });
 
+  it('should not retain stale error reason after reentrant module chunk initialization', async () => {
+    function MyComponent() {
+      return <div>hello from client component</div>;
+    }
+    const ClientComponent = clientExports(MyComponent);
+
+    let resolveAsyncComponent;
+    async function AsyncComponent() {
+      await new Promise(r => {
+        resolveAsyncComponent = r;
+      });
+      return null;
+    }
+
+    function ServerComponent() {
+      return (
+        <>
+          <ClientComponent />
+          <Suspense>
+            <AsyncComponent />
+          </Suspense>
+        </>
+      );
+    }
+
+    const {writable: flightWritable, readable: flightReadable} =
+      getTestStream();
+    const {writable: fizzWritable, readable: fizzReadable} = getTestStream();
+
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(
+        <ServerComponent />,
+        webpackMap,
+      ),
+    );
+    pipe(flightWritable);
+
+    let response = null;
+    function getResponse() {
+      if (response === null) {
+        response =
+          ReactServerDOMClient.createFromReadableStream(flightReadable);
+      }
+      return response;
+    }
+
+    // Simulate a module that calls captureOwnerStack() during evaluation.
+    // In Fizz SSR, this causes a reentrant readChunk on the same module chunk.
+    // The reentrant require throws a TDZ error.
+    let evaluatingModuleId = null;
+    const origRequire = global.__webpack_require__;
+    global.__webpack_require__ = function (id) {
+      if (id === evaluatingModuleId) {
+        throw new ReferenceError(
+          "Cannot access 'MyComponent' before initialization",
+        );
+      }
+      const result = origRequire(id);
+      if (result === MyComponent) {
+        evaluatingModuleId = id;
+        if (__DEV__) {
+          React.captureOwnerStack();
+        }
+        evaluatingModuleId = null;
+      }
+      return result;
+    };
+
+    function App() {
+      return use(getResponse());
+    }
+
+    await serverAct(async () => {
+      ReactDOMFizzServer.renderToPipeableStream(<App />).pipe(fizzWritable);
+    });
+
+    global.__webpack_require__ = origRequire;
+
+    // Resolve the async component so the Flight stream closes after the client
+    // module chunk was initialized.
+    await serverAct(async () => {
+      resolveAsyncComponent();
+    });
+
+    const container = document.createElement('div');
+    await readInto(container, fizzReadable);
+    expect(container.innerHTML).toContain('hello from client component');
+  });
+
   it('should be able to recover from a direct reference erroring server-side', async () => {
     const reportedErrors = [];
 
@@ -1562,20 +1707,32 @@ describe('ReactFlightDOM', () => {
       FlightReactDOM.preconnect('c2 before', {crossOrigin: 'anonymous'});
       FlightReactDOM.preload('l before', {as: 'style'});
       FlightReactDOM.preloadModule('lm before');
-      FlightReactDOM.preloadModule('lm2 before', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preloadModule('lm2 before', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'low',
+      });
       FlightReactDOM.preinit('i before', {as: 'script'});
       FlightReactDOM.preinitModule('m before');
-      FlightReactDOM.preinitModule('m2 before', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preinitModule('m2 before', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'high',
+      });
       await 1;
       FlightReactDOM.prefetchDNS('d after');
       FlightReactDOM.preconnect('c after');
       FlightReactDOM.preconnect('c2 after', {crossOrigin: 'anonymous'});
       FlightReactDOM.preload('l after', {as: 'style'});
       FlightReactDOM.preloadModule('lm after');
-      FlightReactDOM.preloadModule('lm2 after', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preloadModule('lm2 after', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'low',
+      });
       FlightReactDOM.preinit('i after', {as: 'script'});
       FlightReactDOM.preinitModule('m after');
-      FlightReactDOM.preinitModule('m2 after', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preinitModule('m2 after', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'high',
+      });
       return <ClientComponent />;
     }
 
@@ -1624,107 +1781,46 @@ describe('ReactFlightDOM', () => {
           <link rel="preconnect" href="c2 before" crossorigin="" />
           <link rel="preload" as="style" href="l before" />
           <link rel="modulepreload" href="lm before" />
-          <link rel="modulepreload" href="lm2 before" crossorigin="" />
+          <link
+            rel="modulepreload"
+            href="lm2 before"
+            crossorigin=""
+            fetchpriority="low"
+          />
           <script async="" src="i before" />
           <script type="module" async="" src="m before" />
-          <script type="module" async="" src="m2 before" crossorigin="" />
+          <script
+            type="module"
+            async=""
+            src="m2 before"
+            crossorigin=""
+            fetchpriority="high"
+          />
           <link rel="dns-prefetch" href="d after" />
           <link rel="preconnect" href="c after" />
           <link rel="preconnect" href="c2 after" crossorigin="" />
           <link rel="preload" as="style" href="l after" />
           <link rel="modulepreload" href="lm after" />
-          <link rel="modulepreload" href="lm2 after" crossorigin="" />
+          <link
+            rel="modulepreload"
+            href="lm2 after"
+            crossorigin=""
+            fetchpriority="low"
+          />
           <script async="" src="i after" />
           <script type="module" async="" src="m after" />
-          <script type="module" async="" src="m2 after" crossorigin="" />
+          <script
+            type="module"
+            async=""
+            src="m2 after"
+            crossorigin=""
+            fetchpriority="high"
+          />
         </head>
         <body />
       </html>,
     );
     expect(getMeaningfulChildren(container)).toEqual(<p>hello world</p>);
-  });
-
-  // @gate enablePostpone
-  it('should allow postponing in Flight through a serialized promise', async () => {
-    const Context = React.createContext();
-    const ContextProvider = Context.Provider;
-
-    function Foo() {
-      const value = React.use(React.useContext(Context));
-      return <span>{value}</span>;
-    }
-
-    const ClientModule = clientExports({
-      ContextProvider,
-      Foo,
-    });
-
-    async function getFoo() {
-      React.unstable_postpone('foo');
-    }
-
-    function App() {
-      return (
-        <ClientModule.ContextProvider value={getFoo()}>
-          <div>
-            <Suspense fallback="loading...">
-              <ClientModule.Foo />
-            </Suspense>
-          </div>
-        </ClientModule.ContextProvider>
-      );
-    }
-
-    const {writable, readable} = getTestStream();
-
-    const {pipe} = await serverAct(() =>
-      ReactServerDOMServer.renderToPipeableStream(<App />, webpackMap),
-    );
-    pipe(writable);
-
-    let response = null;
-    function getResponse() {
-      if (response === null) {
-        response = ReactServerDOMClient.createFromReadableStream(readable);
-      }
-      return response;
-    }
-
-    function Response() {
-      return getResponse();
-    }
-
-    const errors = [];
-    function onError(error, errorInfo) {
-      errors.push(error, errorInfo);
-    }
-    const result = await serverAct(() =>
-      ReactDOMStaticServer.prerenderToNodeStream(<Response />, {
-        onError,
-      }),
-    );
-
-    const prelude = await new Promise((resolve, reject) => {
-      let content = '';
-      result.prelude.on('data', chunk => {
-        content += Buffer.from(chunk).toString('utf8');
-      });
-      result.prelude.on('error', error => {
-        reject(error);
-      });
-      result.prelude.on('end', () => resolve(content));
-    });
-
-    expect(errors).toEqual([]);
-    const doc = new JSDOM(prelude).window.document;
-    expect(getMeaningfulChildren(doc)).toEqual(
-      <html>
-        <head />
-        <body>
-          <div>loading...</div>
-        </body>
-      </html>,
-    );
   });
 
   it('should support float methods when rendering in Fizz', async () => {
@@ -1740,20 +1836,32 @@ describe('ReactFlightDOM', () => {
       FlightReactDOM.preconnect('c2 before', {crossOrigin: 'anonymous'});
       FlightReactDOM.preload('l before', {as: 'style'});
       FlightReactDOM.preloadModule('lm before');
-      FlightReactDOM.preloadModule('lm2 before', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preloadModule('lm2 before', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'low',
+      });
       FlightReactDOM.preinit('i before', {as: 'script'});
       FlightReactDOM.preinitModule('m before');
-      FlightReactDOM.preinitModule('m2 before', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preinitModule('m2 before', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'high',
+      });
       await 1;
       FlightReactDOM.prefetchDNS('d after');
       FlightReactDOM.preconnect('c after');
       FlightReactDOM.preconnect('c2 after', {crossOrigin: 'anonymous'});
       FlightReactDOM.preload('l after', {as: 'style'});
       FlightReactDOM.preloadModule('lm after');
-      FlightReactDOM.preloadModule('lm2 after', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preloadModule('lm2 after', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'low',
+      });
       FlightReactDOM.preinit('i after', {as: 'script'});
       FlightReactDOM.preinitModule('m after');
-      FlightReactDOM.preinitModule('m2 after', {crossOrigin: 'anonymous'});
+      FlightReactDOM.preinitModule('m2 after', {
+        crossOrigin: 'anonymous',
+        fetchPriority: 'high',
+      });
       return <ClientComponent />;
     }
 
@@ -1807,16 +1915,38 @@ describe('ReactFlightDOM', () => {
           <link rel="preconnect" href="c2 after" crossorigin="" />
           <script async="" src="i before" />
           <script type="module" async="" src="m before" />
-          <script type="module" async="" src="m2 before" crossorigin="" />
+          <script
+            type="module"
+            async=""
+            src="m2 before"
+            crossorigin=""
+            fetchpriority="high"
+          />
           <script async="" src="i after" />
           <script type="module" async="" src="m after" />
-          <script type="module" async="" src="m2 after" crossorigin="" />
+          <script
+            type="module"
+            async=""
+            src="m2 after"
+            crossorigin=""
+            fetchpriority="high"
+          />
           <link rel="preload" as="style" href="l before" />
           <link rel="modulepreload" href="lm before" />
-          <link rel="modulepreload" href="lm2 before" crossorigin="" />
+          <link
+            rel="modulepreload"
+            href="lm2 before"
+            crossorigin=""
+            fetchpriority="low"
+          />
           <link rel="preload" as="style" href="l after" />
           <link rel="modulepreload" href="lm after" />
-          <link rel="modulepreload" href="lm2 after" crossorigin="" />
+          <link
+            rel="modulepreload"
+            href="lm2 after"
+            crossorigin=""
+            fetchpriority="low"
+          />
         </head>
         <body>
           <p>hello world</p>
@@ -1917,11 +2047,29 @@ describe('ReactFlightDOM', () => {
 
     expect(content1).toEqual(
       '<!DOCTYPE html><html><head><link rel="preload" href="before1" as="style"/>' +
-        '<link rel="preload" href="after1" as="style"/></head><body><p>hello world</p></body></html>',
+        '<link rel="preload" href="after1" as="style"/>' +
+        (gate(flags => flags.enableFizzBlockingRender)
+          ? '<link rel="expect" href="#_R_" blocking="render"/>'
+          : '') +
+        '</head>' +
+        '<body><p>hello world</p>' +
+        (gate(flags => flags.enableFizzBlockingRender)
+          ? '<template id="_R_"></template>'
+          : '') +
+        '</body></html>',
     );
     expect(content2).toEqual(
       '<!DOCTYPE html><html><head><link rel="preload" href="before2" as="style"/>' +
-        '<link rel="preload" href="after2" as="style"/></head><body><p>hello world</p></body></html>',
+        '<link rel="preload" href="after2" as="style"/>' +
+        (gate(flags => flags.enableFizzBlockingRender)
+          ? '<link rel="expect" href="#_R_" blocking="render"/>'
+          : '') +
+        '</head>' +
+        '<body><p>hello world</p>' +
+        (gate(flags => flags.enableFizzBlockingRender)
+          ? '<template id="_R_"></template>'
+          : '') +
+        '</body></html>',
     );
   });
 
@@ -1988,6 +2136,105 @@ describe('ReactFlightDOM', () => {
 
     await collectHints(readable);
     expect(hintRows.length).toEqual(6);
+  });
+
+  it('preloads resources without needing to render them', async () => {
+    function NoScriptComponent() {
+      return (
+        <p>
+          <img src="image-do-not-load" />
+          <link rel="stylesheet" href="css-do-not-load" />
+        </p>
+      );
+    }
+
+    function Component() {
+      return (
+        <div>
+          <img src="image-resource" />
+          <img
+            src="image-do-not-load"
+            srcSet="image-preload-src-set"
+            sizes="image-sizes"
+          />
+          <img src="image-do-not-load" loading="lazy" />
+          <link
+            rel="preload"
+            href="video-resource"
+            as="video"
+            media="(orientation: landscape)"
+          />
+          <link rel="modulepreload" href="module-resource" />
+          <picture>
+            <source
+              srcSet="image-not-yet-preloaded"
+              media="(orientation: portrait)"
+            />
+            <img src="image-do-not-load" />
+          </picture>
+          <noscript>
+            <NoScriptComponent />
+          </noscript>
+          <link rel="stylesheet" href="css-resource" />
+        </div>
+      );
+    }
+
+    const {writable, readable} = getTestStream();
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(<Component />, webpackMap),
+    );
+    pipe(writable);
+
+    let response = null;
+    function getResponse() {
+      if (response === null) {
+        response = ReactServerDOMClient.createFromReadableStream(readable);
+      }
+      return response;
+    }
+
+    function App() {
+      // Not rendered but use for its side-effects.
+      getResponse();
+      return (
+        <html>
+          <body>
+            <p>hello world</p>
+          </body>
+        </html>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(document);
+    await act(() => {
+      root.render(<App />);
+    });
+
+    expect(getMeaningfulChildren(document)).toEqual(
+      <html>
+        <head>
+          <link rel="preload" as="image" href="image-resource" />
+          <link
+            rel="preload"
+            as="image"
+            imagesrcset="image-preload-src-set"
+            imagesizes="image-sizes"
+          />
+          <link
+            rel="preload"
+            as="video"
+            href="video-resource"
+            media="(orientation: landscape)"
+          />
+          <link rel="modulepreload" href="module-resource" />
+          <link rel="preload" as="style" href="css-resource" />
+        </head>
+        <body>
+          <p>hello world</p>
+        </body>
+      </html>,
+    );
   });
 
   it('should be able to include a client reference in printed errors', async () => {
@@ -2107,7 +2354,8 @@ describe('ReactFlightDOM', () => {
       pipe(flightWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2131,9 +2379,12 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2197,7 +2448,8 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2222,9 +2474,12 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2289,7 +2544,8 @@ describe('ReactFlightDOM', () => {
       pipe(flightWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2313,9 +2569,12 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2378,7 +2637,8 @@ describe('ReactFlightDOM', () => {
       pipe(flightWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2402,9 +2662,12 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2466,7 +2729,8 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2490,9 +2754,12 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2558,7 +2825,8 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2582,8 +2850,10 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2630,7 +2900,8 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     const response =
@@ -2654,7 +2925,8 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2722,8 +2994,9 @@ describe('ReactFlightDOM', () => {
     });
 
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'bam!',
+      'Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      'Error: bam!\n    in <stack>',
     ]);
 
     const response =
@@ -2747,8 +3020,9 @@ describe('ReactFlightDOM', () => {
       ).pipe(fizzWritable);
     });
     assertConsoleErrorDev([
-      'The render was aborted by the server without a reason.',
-      'bam!',
+      '[Server] Error: The render was aborted by the server without a reason.' +
+        '\n    in <stack>',
+      '[Server] Error: bam!\n    in <stack>',
     ]);
 
     expect(shellErrors).toEqual([]);
@@ -2764,7 +3038,6 @@ describe('ReactFlightDOM', () => {
     );
   });
 
-  // @gate experimental
   it('can prerender', async () => {
     let resolveGreeting;
     const greetingPromise = new Promise(resolve => {
@@ -2787,11 +3060,10 @@ describe('ReactFlightDOM', () => {
     const {pendingResult} = await serverAct(async () => {
       // destructure trick to avoid the act scope from awaiting the returned value
       return {
-        pendingResult:
-          ReactServerDOMStaticServer.unstable_prerenderToNodeStream(
-            <App />,
-            webpackMap,
-          ),
+        pendingResult: ReactServerDOMStaticServer.prerenderToNodeStream(
+          <App />,
+          webpackMap,
+        ),
       };
     });
 
@@ -2827,7 +3099,6 @@ describe('ReactFlightDOM', () => {
     expect(getMeaningfulChildren(container)).toEqual(<div>hello world</div>);
   });
 
-  // @gate enableHalt
   it('does not propagate abort reasons errors when aborting a prerender', async () => {
     let resolveGreeting;
     const greetingPromise = new Promise(resolve => {
@@ -2854,21 +3125,22 @@ describe('ReactFlightDOM', () => {
     const {pendingResult} = await serverAct(async () => {
       // destructure trick to avoid the act scope from awaiting the returned value
       return {
-        pendingResult:
-          ReactServerDOMStaticServer.unstable_prerenderToNodeStream(
-            <App />,
-            webpackMap,
-            {
-              signal: controller.signal,
-              onError(err) {
-                errors.push(err);
-              },
+        pendingResult: ReactServerDOMStaticServer.prerenderToNodeStream(
+          <App />,
+          webpackMap,
+          {
+            signal: controller.signal,
+            onError(err) {
+              errors.push(err);
             },
-          ),
+          },
+        ),
       };
     });
 
-    controller.abort('boom');
+    await serverAct(() => {
+      controller.abort('boom');
+    });
     resolveGreeting();
     const {prelude} = await pendingResult;
 
@@ -2909,7 +3181,6 @@ describe('ReactFlightDOM', () => {
     expect(getMeaningfulChildren(container)).toEqual(<div>loading...</div>);
   });
 
-  // @gate enableHalt
   it('will leave async iterables in an incomplete state when halting', async () => {
     let resolve;
     const wait = new Promise(r => (resolve = r));
@@ -2927,19 +3198,18 @@ describe('ReactFlightDOM', () => {
     const controller = new AbortController();
     const {pendingResult} = await serverAct(() => {
       return {
-        pendingResult:
-          ReactServerDOMStaticServer.unstable_prerenderToNodeStream(
-            {
-              multiShotIterable,
+        pendingResult: ReactServerDOMStaticServer.prerenderToNodeStream(
+          {
+            multiShotIterable,
+          },
+          {},
+          {
+            onError(x) {
+              errors.push(x);
             },
-            {},
-            {
-              onError(x) {
-                errors.push(x);
-              },
-              signal: controller.signal,
-            },
-          ),
+            signal: controller.signal,
+          },
+        ),
       };
     });
 
@@ -2949,7 +3219,7 @@ describe('ReactFlightDOM', () => {
     const {prelude} = await pendingResult;
 
     const result = await ReactServerDOMClient.createFromReadableStream(
-      Readable.toWeb(prelude),
+      createUnclosingStream(Readable.toWeb(prelude)),
     );
 
     const iterator = result.multiShotIterable[Symbol.asyncIterator]();
@@ -2965,11 +3235,10 @@ describe('ReactFlightDOM', () => {
     ]);
 
     await 1;
-    jest.advanceTimersByTime('100');
+    jest.advanceTimersByTime(100);
     expect(await race).toBe('timeout');
   });
 
-  // @gate enableHalt
   it('will halt unfinished chunks inside Suspense when aborting a prerender', async () => {
     const controller = new AbortController();
     function ComponentThatAborts() {
@@ -3011,17 +3280,16 @@ describe('ReactFlightDOM', () => {
     const errors = [];
     const {pendingResult} = await serverAct(() => {
       return {
-        pendingResult:
-          ReactServerDOMStaticServer.unstable_prerenderToNodeStream(
-            <App />,
-            {},
-            {
-              onError(x) {
-                errors.push(x);
-              },
-              signal: controller.signal,
+        pendingResult: ReactServerDOMStaticServer.prerenderToNodeStream(
+          <App />,
+          {},
+          {
+            onError(x) {
+              errors.push(x);
             },
-          ),
+            signal: controller.signal,
+          },
+        ),
       };
     });
 
@@ -3119,5 +3387,321 @@ describe('ReactFlightDOM', () => {
     expect(errors).toEqual(['STOP']);
 
     // We expect it to get to the end here rather than hang on the reader.
+  });
+
+  describe('hooks in streamed values', () => {
+    async function render(model, options) {
+      const {writable, readable} = getTestStream();
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap, {
+          identifierPrefix: 'stream-',
+          ...options,
+        }),
+      );
+      pipe(writable);
+      return ReactServerDOMClient.createFromReadableStream(readable);
+    }
+
+    function Item({children}) {
+      return <span id={FlightReact.useId()}>{children}</span>;
+    }
+
+    it('supports hooks in components yielded from an async iterable', async () => {
+      async function* items() {
+        yield <Item>first</Item>;
+        yield <Item>second</Item>;
+      }
+
+      const model = await render({items: items()});
+      const iterator = model.items[Symbol.asyncIterator]();
+      const first = await iterator.next();
+      const second = await iterator.next();
+      expect(first.done).toBe(false);
+      expect(second.done).toBe(false);
+      expect(await iterator.next()).toEqual({done: true, value: undefined});
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {first.value}
+            {second.value}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">first</span>' +
+          '<span id="_stream-S_2_">second</span></div>',
+      );
+    });
+
+    it.each([false, true])(
+      'supports hooks in an async iterator return value with a preceding yield: %s',
+      async includeYield => {
+        async function* items() {
+          if (includeYield) {
+            yield 'first';
+          }
+          return <Item>returned</Item>;
+        }
+
+        const model = await render({items: items()});
+        const iterator = model.items[Symbol.asyncIterator]();
+        if (includeYield) {
+          expect(await iterator.next()).toEqual({done: false, value: 'first'});
+        }
+        const returned = await iterator.next();
+        expect(returned.done).toBe(true);
+
+        const container = document.createElement('div');
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(returned.value);
+        });
+        expect(container.innerHTML).toBe(
+          '<span id="_stream-S_1_">returned</span>',
+        );
+      },
+    );
+
+    it('supports hooks in components emitted by a ReadableStream', async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(<Item>first</Item>);
+          controller.enqueue(<Item>second</Item>);
+          controller.close();
+        },
+      });
+
+      const model = await render({stream});
+      const reader = model.stream.getReader();
+      const first = await reader.read();
+      const second = await reader.read();
+      expect(first.done).toBe(false);
+      expect(second.done).toBe(false);
+      expect(await reader.read()).toEqual({done: true, value: undefined});
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {first.value}
+            {second.value}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">first</span>' +
+          '<span id="_stream-S_2_">second</span></div>',
+      );
+    });
+
+    it('renders synchronous iterator thenables immediately and restores outer hooks', async () => {
+      const events = [];
+      function LoggedItem({children}) {
+        events.push(children);
+        return <Item>{children}</Item>;
+      }
+      const items = {
+        [Symbol.asyncIterator]() {
+          let index = 0;
+          return {
+            next() {
+              const done = index++ !== 0;
+              const label = done ? 'returned' : 'yielded';
+              return {
+                then(resolve) {
+                  events.push('before ' + label);
+                  resolve({done, value: <LoggedItem>{label}</LoggedItem>});
+                  events.push('after ' + label);
+                },
+              };
+            },
+          };
+        },
+      };
+
+      const model = await render({
+        items,
+        sibling: <LoggedItem>sibling</LoggedItem>,
+      });
+      expect(events).toEqual([
+        'before yielded',
+        'yielded',
+        'before returned',
+        'returned',
+        'after returned',
+        'after yielded',
+        'sibling',
+      ]);
+      const iterator = model.items[Symbol.asyncIterator]();
+      const yielded = await iterator.next();
+      const returned = await iterator.next();
+      expect(yielded.done).toBe(false);
+      expect(returned.done).toBe(true);
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {yielded.value}
+            {returned.value}
+            {model.sibling}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">yielded</span>' +
+          '<span id="_stream-S_2_">returned</span>' +
+          '<span id="_stream-S_3_">sibling</span></div>',
+      );
+    });
+
+    // @gate __DEV__
+    it('supports hooks in the cause of an asynchronously rejected error', async () => {
+      const error = new Error('outer', {cause: <Item>cause</Item>});
+      const errors = [];
+      const model = await render(
+        {failure: Promise.reject(error)},
+        {
+          onError(reason) {
+            errors.push(reason);
+          },
+        },
+      );
+      expect(errors).toEqual([error]);
+      const failure = await Promise.resolve(model.failure).catch(
+        reason => reason,
+      );
+      expect(failure.message).toBe('outer');
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(failure.cause);
+      });
+      expect(container.innerHTML).toBe('<span id="_stream-S_1_">cause</span>');
+    });
+  });
+  // Strings that are written as text chunks are encoded as UTF-8, which can't
+  // represent an unpaired surrogate. The encoder replaces it with U+FFFD, so
+  // these strings have to stay in the JSON payload, where JSON.stringify
+  // escapes them and JSON.parse restores them.
+  describe('unpaired surrogates', () => {
+    async function render(model) {
+      const {writable, readable} = getTestStream();
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap),
+      );
+      pipe(writable);
+      return ReactServerDOMClient.createFromReadableStream(readable);
+    }
+
+    async function renderToText(model) {
+      const writable = new Stream.PassThrough();
+      writable.setEncoding('utf8');
+      let text = '';
+      writable.on('data', chunk => {
+        text += chunk;
+      });
+      const ended = new Promise(resolve => writable.on('end', resolve));
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap),
+      );
+      pipe(writable);
+      await ended;
+      return text;
+    }
+
+    it('preserves an unpaired surrogate in a string model', async () => {
+      const text = 'a\uD800b';
+      expect(await render(text)).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a small string', async () => {
+      const text = 'a'.repeat(16) + '\uDFFF';
+      const model = await render({text});
+      expect(model.text).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a large string', async () => {
+      // Strings of this size are normally written as a separate text chunk.
+      const text = 'a'.repeat(1024) + '\uD800' + 'b'.repeat(1024);
+      const model = await render({text});
+      expect(model.text).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a streamed string', async () => {
+      // Chunks of a ReadableStream are written as their own rows, so a string
+      // chunk becomes a text chunk instead of part of the model.
+      const text = 'a\uD800b';
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(text);
+          controller.close();
+        },
+      });
+      const model = await render({stream});
+      const reader = model.stream.getReader();
+      expect(await reader.read()).toEqual({done: false, value: text});
+    });
+
+    it('preserves surrogate pairs in a large string', async () => {
+      const text = 'a'.repeat(1024) + '\u{1F600}\u{10FFFF}';
+      const model = await render({text});
+      expect(model.text).toBe(text);
+      // A well-formed string still gets its own text chunk.
+      expect(await renderToText({text})).toMatch(/[0-9a-f]+:T[0-9a-f]+,/);
+    });
+
+    it('finds unpaired surrogates without a native isWellFormed', async () => {
+      const isWellFormed = String.prototype.isWellFormed;
+      delete String.prototype.isWellFormed;
+      try {
+        const prefix = 'a'.repeat(1024);
+        const model = {
+          high: prefix + '\uD800b',
+          low: prefix + 'b\uDC00',
+          highAtEnd: prefix + '\u{1F600}\uD800',
+          reversed: prefix + '\uDE00\uD83D',
+          pairs: prefix + '\u{1F600}\u{10FFFF}',
+        };
+        const result = await render(model);
+        expect(result).toEqual(model);
+        // Only the well-formed string gets its own text chunk.
+        const textRows = (await renderToText(model)).match(
+          /[0-9a-f]+:T[0-9a-f]+,/g,
+        );
+        expect(textRows.length).toBe(1);
+      } finally {
+        // eslint-disable-next-line no-extend-native
+        String.prototype.isWellFormed = isWellFormed;
+      }
+    });
+
+    it('counts large strings with an unpaired surrogate towards the debug object limit', async () => {
+      // The component ignores its props, so they can only reach the output as
+      // debug info.
+      function Component() {
+        return null;
+      }
+      const props = {};
+      const count = 20;
+      for (let i = 0; i < count; i++) {
+        props['p' + i] = 'marker-' + i + '-' + 'a'.repeat(1024) + '\uD800';
+      }
+      const output = await renderToText(<Component {...props} />);
+      if (__DEV__) {
+        expect(output).toContain('marker-0-');
+        // Once the limit is reached, the rest are deferred.
+        expect(output).toContain('"$Y');
+        expect(output).not.toContain('marker-' + (count - 1) + '-');
+      } else {
+        expect(output).not.toContain('marker-');
+      }
+    });
   });
 });

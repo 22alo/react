@@ -17,7 +17,7 @@ import type {
   Update as ClassUpdate,
 } from './ReactFiberClassUpdateQueue';
 import type {Lane, Lanes} from './ReactFiberLane';
-import type {OffscreenInstance} from './ReactFiberActivityComponent';
+import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
 
 import {
   warnAboutUpdateOnNotYetMountedFiberInDEV,
@@ -27,7 +27,7 @@ import {
 import {NoLane, NoLanes, mergeLanes, markHiddenUpdate} from './ReactFiberLane';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {HostRoot, OffscreenComponent} from './ReactWorkTags';
-import {OffscreenVisible} from './ReactFiberActivityComponent';
+import {OffscreenVisible} from './ReactFiberOffscreenComponent';
 
 export type ConcurrentUpdate = {
   next: ConcurrentUpdate,
@@ -42,16 +42,18 @@ type ConcurrentQueue = {
 // we wait until the current render is over (either finished or interrupted)
 // before adding it to the fiber/hook queue. Push to this array so we can
 // access the queue, fiber, update, et al later.
+//
+// The updates of a root are added to their queues when the next render of that
+// root starts, or when a render of that root commits. That is when we check
+// whether an update was made to a hidden tree, so it has to be checked against
+// the tree that the next render of its root starts from. The updates of other
+// roots stay in the array.
 const concurrentQueues: Array<any> = [];
 let concurrentQueuesIndex = 0;
 
-let concurrentlyUpdatedLanes: Lanes = NoLanes;
-
-export function finishQueueingConcurrentUpdates(): void {
+export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
   const endIndex = concurrentQueuesIndex;
   concurrentQueuesIndex = 0;
-
-  concurrentlyUpdatedLanes = NoLanes;
 
   let i = 0;
   while (i < endIndex) {
@@ -63,7 +65,20 @@ export function finishQueueingConcurrentUpdates(): void {
     concurrentQueues[i++] = null;
     const lane: Lane = concurrentQueues[i];
     concurrentQueues[i++] = null;
+    const updatedRoot: FiberRoot | null = concurrentQueues[i];
+    concurrentQueues[i++] = null;
 
+    if (updatedRoot !== null && updatedRoot !== root) {
+      // This update is for another root. Keep it in the array.
+      concurrentQueues[concurrentQueuesIndex++] = fiber;
+      concurrentQueues[concurrentQueuesIndex++] = queue;
+      concurrentQueues[concurrentQueuesIndex++] = update;
+      concurrentQueues[concurrentQueuesIndex++] = lane;
+      concurrentQueues[concurrentQueuesIndex++] = updatedRoot;
+      continue;
+    }
+
+    // $FlowFixMe[invalid-compare]
     if (queue !== null && update !== null) {
       const pending = queue.pending;
       if (pending === null) {
@@ -82,8 +97,17 @@ export function finishQueueingConcurrentUpdates(): void {
   }
 }
 
-export function getConcurrentlyUpdatedLanes(): Lanes {
-  return concurrentlyUpdatedLanes;
+// The lanes of the updates of this root that are waiting to be added to their
+// queues.
+export function getConcurrentlyUpdatedLanesForRoot(root: FiberRoot): Lanes {
+  let lanes = NoLanes;
+  for (let i = 0; i < concurrentQueuesIndex; i += 5) {
+    const updatedRoot: FiberRoot | null = concurrentQueues[i + 4];
+    if (updatedRoot === null || updatedRoot === root) {
+      lanes = mergeLanes(lanes, concurrentQueues[i + 3]);
+    }
+  }
+  return lanes;
 }
 
 function enqueueUpdate(
@@ -98,8 +122,8 @@ function enqueueUpdate(
   concurrentQueues[concurrentQueuesIndex++] = queue;
   concurrentQueues[concurrentQueuesIndex++] = update;
   concurrentQueues[concurrentQueuesIndex++] = lane;
-
-  concurrentlyUpdatedLanes = mergeLanes(concurrentlyUpdatedLanes, lane);
+  // The root is not known yet. See enqueueUpdateAndGetRoot.
+  concurrentQueues[concurrentQueuesIndex++] = null;
 
   // The fiber's `lane` field is used in some places to check if any work is
   // scheduled, to perform an eager bailout, so we need to update it immediately.
@@ -111,16 +135,34 @@ function enqueueUpdate(
   }
 }
 
+function enqueueUpdateAndGetRoot(
+  fiber: Fiber,
+  queue: ConcurrentQueue | null,
+  update: ConcurrentUpdate | null,
+  lane: Lane,
+): FiberRoot | null {
+  enqueueUpdate(fiber, queue, update, lane);
+  const root = getRootForUpdatedFiber(fiber);
+  // Remember the root that the update is for, so that we add it to its queue
+  // with the other updates of that root.
+  concurrentQueues[concurrentQueuesIndex - 1] = root;
+  return root;
+}
+
 export function enqueueConcurrentHookUpdate<S, A>(
   fiber: Fiber,
   queue: HookQueue<S, A>,
   update: HookUpdate<S, A>,
   lane: Lane,
 ): FiberRoot | null {
-  const concurrentQueue: ConcurrentQueue = (queue: any);
-  const concurrentUpdate: ConcurrentUpdate = (update: any);
-  enqueueUpdate(fiber, concurrentQueue, concurrentUpdate, lane);
-  return getRootForUpdatedFiber(fiber);
+  const concurrentQueue: ConcurrentQueue = queue as any;
+  const concurrentUpdate: ConcurrentUpdate = update as any;
+  return enqueueUpdateAndGetRoot(
+    fiber,
+    concurrentQueue,
+    concurrentUpdate,
+    lane,
+  );
 }
 
 export function enqueueConcurrentHookUpdateAndEagerlyBailout<S, A>(
@@ -131,21 +173,33 @@ export function enqueueConcurrentHookUpdateAndEagerlyBailout<S, A>(
   // This function is used to queue an update that doesn't need a rerender. The
   // only reason we queue it is in case there's a subsequent higher priority
   // update that causes it to be rebased.
-  const lane = NoLane;
-  const concurrentQueue: ConcurrentQueue = (queue: any);
-  const concurrentUpdate: ConcurrentUpdate = (update: any);
-  enqueueUpdate(fiber, concurrentQueue, concurrentUpdate, lane);
+  const concurrentQueue: ConcurrentQueue = queue as any;
+  const concurrentUpdate: ConcurrentUpdate = update as any;
 
-  // Usually we can rely on the upcoming render phase to process the concurrent
-  // queue. However, since this is a bail out, we're not scheduling any work
-  // here. So the update we just queued will leak until something else happens
-  // to schedule work (if ever).
-  //
-  // Check if we're currently in the middle of rendering a tree, and if not,
-  // process the queue immediately to prevent a leak.
   const isConcurrentlyRendering = getWorkInProgressRoot() !== null;
-  if (!isConcurrentlyRendering) {
-    finishQueueingConcurrentUpdates();
+  if (isConcurrentlyRendering) {
+    // Wait until the current render is over before adding it to the queue,
+    // like any other update.
+    enqueueUpdate(fiber, concurrentQueue, concurrentUpdate, NoLane);
+  } else {
+    // Usually we can rely on the upcoming render phase to process the
+    // concurrent queue. However, since this is a bail out, we're not
+    // scheduling any work here. So if we put the update there, it would leak
+    // until something else happens to schedule work (if ever).
+    //
+    // Add it to the hook queue directly instead. We must not process the rest
+    // of the concurrent queue to do that: a render may have finished without
+    // having committed yet, and the updates that were dispatched during that
+    // render have to wait for the commit. See flushMutationEffects.
+    const pending = concurrentQueue.pending;
+    if (pending === null) {
+      // This is the first update. Create a circular list.
+      concurrentUpdate.next = concurrentUpdate;
+    } else {
+      concurrentUpdate.next = pending.next;
+      pending.next = concurrentUpdate;
+    }
+    concurrentQueue.pending = concurrentUpdate;
   }
 }
 
@@ -155,18 +209,21 @@ export function enqueueConcurrentClassUpdate<State>(
   update: ClassUpdate<State>,
   lane: Lane,
 ): FiberRoot | null {
-  const concurrentQueue: ConcurrentQueue = (queue: any);
-  const concurrentUpdate: ConcurrentUpdate = (update: any);
-  enqueueUpdate(fiber, concurrentQueue, concurrentUpdate, lane);
-  return getRootForUpdatedFiber(fiber);
+  const concurrentQueue: ConcurrentQueue = queue as any;
+  const concurrentUpdate: ConcurrentUpdate = update as any;
+  return enqueueUpdateAndGetRoot(
+    fiber,
+    concurrentQueue,
+    concurrentUpdate,
+    lane,
+  );
 }
 
 export function enqueueConcurrentRenderForLane(
   fiber: Fiber,
   lane: Lane,
 ): FiberRoot | null {
-  enqueueUpdate(fiber, null, null, lane);
-  return getRootForUpdatedFiber(fiber);
+  return enqueueUpdateAndGetRoot(fiber, null, null, lane);
 }
 
 // Calling this function outside this module should only be done for backwards
@@ -189,7 +246,7 @@ function markUpdateLaneFromFiberToRoot(
   sourceFiber: Fiber,
   update: ConcurrentUpdate | null,
   lane: Lane,
-): void {
+): null | FiberRoot {
   // Update the source fiber's lanes
   sourceFiber.lanes = mergeLanes(sourceFiber.lanes, lane);
   let alternate = sourceFiber.alternate;
@@ -238,10 +295,14 @@ function markUpdateLaneFromFiberToRoot(
     parent = parent.return;
   }
 
-  if (isHidden && update !== null && node.tag === HostRoot) {
+  if (node.tag === HostRoot) {
     const root: FiberRoot = node.stateNode;
-    markHiddenUpdate(root, update, lane);
+    if (isHidden && update !== null) {
+      markHiddenUpdate(root, update, lane);
+    }
+    return root;
   }
+  return null;
 }
 
 function getRootForUpdatedFiber(sourceFiber: Fiber): FiberRoot | null {
@@ -250,7 +311,7 @@ function getRootForUpdatedFiber(sourceFiber: Fiber): FiberRoot | null {
   // current behavior we've used for several release cycles. Consider not
   // performing this check if the updated fiber already unmounted, since it's
   // not possible for that to cause an infinite update loop.
-  throwIfInfiniteUpdateLoopDetected();
+  throwIfInfiniteUpdateLoopDetected(false);
 
   // When a setState happens, we must ensure the root is scheduled. Because
   // update queues do not have a backpointer to the root, the only way to do
@@ -267,7 +328,7 @@ function getRootForUpdatedFiber(sourceFiber: Fiber): FiberRoot | null {
     node = parent;
     parent = node.return;
   }
-  return node.tag === HostRoot ? (node.stateNode: FiberRoot) : null;
+  return node.tag === HostRoot ? (node.stateNode as FiberRoot) : null;
 }
 
 function detectUpdateOnUnmountedFiber(sourceFiber: Fiber, parent: Fiber) {

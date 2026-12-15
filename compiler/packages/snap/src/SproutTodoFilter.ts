@@ -7,6 +7,32 @@
 
 const skipFilter = new Set([
   /**
+   * Fixtures using external modules (jest, Lexical, etc.) that can't be evaluated
+   * in the test harness. These were previously error.todo-* but now compile in both TS and Rust.
+   */
+  'todo-hir_identifier_diff',
+  'todo-hir_numeric_format',
+  'todo-pattern1b_type_to_primitive',
+  'todo-round2_unicode_string',
+  'todo-round3_outlined_naming',
+  'todo-round3_promote_used_temps',
+
+  /**
+   * `export as namespace` is a .d.ts-shaped construct that breaks sprout's
+   * second-stage TS->CJS evaluator transform itself. The sibling ts-* interop
+   * fixtures are deliberately not skipped: that transform handles their
+   * syntax, so they pass sprout (still producing the standard "Fixture not
+   * implemented" eval result).
+   */
+  'ts-namespace-export-declaration',
+
+  /**
+   * `using`/`await using` (explicit resource management) is not supported by
+   * the Node version the evaluator runs on.
+   */
+  'using-declaration-bailout-sibling-compiles',
+
+  /**
    * Observable different in logging between Forget and non-Forget
    */
   'early-return-no-declarations-reassignments-dependencies',
@@ -222,38 +248,21 @@ const skipFilter = new Set([
   'array-at-mutate-after-capture',
   'array-join',
   'array-push-effect',
-  'arrow-function-expr-gating-test',
   'assignment-in-nested-if',
   'await-side-effecting-promise',
   'await',
   'builtin-jsx-tag-lowered-between-mutations',
   'call-args-assignment',
   'call-args-destructuring-assignment',
-  'call-spread',
   'call-with-independently-memoizable-arg',
   'capture-param-mutate',
-  'capturing-fun-alias-captured-mutate-2',
-  'capturing-fun-alias-captured-mutate-arr-2',
-  'capturing-func-alias-captured-mutate-arr',
-  'capturing-func-alias-computed-mutate',
-  'capturing-func-alias-mutate',
-  'capturing-func-alias-receiver-computed-mutate',
-  'capturing-func-alias-receiver-mutate',
-  'capturing-func-simple-alias',
-  'capturing-function-capture-ref-before-rename',
   'capturing-function-conditional-capture-mutate',
   'capturing-function-member-expr-arguments',
   'capturing-function-member-expr-call',
-  'capturing-function-renamed-ref',
-  'capturing-function-runs-inference',
-  'capturing-function-shadow-captured',
-  'capturing-reference-changes-type',
   'codegen-emit-imports-same-source',
   'codegen-emit-make-read-only',
   'computed-call-spread',
   'computed-load-primitive-as-dependency',
-  'computed-store-alias',
-  'constant-propagation-into-function-expressions',
   'destructuring-mixed-scope-declarations-and-locals',
   'destructuring-property-inference',
   'do-while-conditional-break',
@@ -351,16 +360,10 @@ const skipFilter = new Set([
   'babel-existing-react-import',
   'babel-existing-react-kitchensink-import',
   'call',
-  'codegen-instrument-forget-gating-test',
   'codegen-instrument-forget-test',
   'conditional-on-mutable',
   'constructor',
   'frozen-after-alias',
-  'gating-test-export-default-function',
-  'gating-test-export-function-and-default',
-  'gating-test-export-function',
-  'gating-test',
-  'gating-with-hoisted-type-reference.flow',
   'hook-call',
   'hooks-freeze-arguments',
   'hooks-freeze-possibly-mutable-arguments',
@@ -368,8 +371,6 @@ const skipFilter = new Set([
   'independent',
   'interdependent-across-if',
   'interdependent',
-  'multi-arrow-expr-export-gating-test',
-  'multi-arrow-expr-gating-test',
   'mutable-liverange-loop',
   'sequence-expression',
   'ssa-call-jsx-2',
@@ -377,7 +378,6 @@ const skipFilter = new Set([
   'ssa-newexpression',
   'ssa-shadowing',
   'template-literal',
-  'multi-arrow-expr-export-default-gating-test',
 
   // works, but appears differently when printing
   // due to optional function argument
@@ -423,7 +423,6 @@ const skipFilter = new Set([
   'infer-functions-hook-with-hook-call',
   'infer-functions-hook-with-jsx',
   'infer-function-expression-component',
-  'infer-function-expression-React-memo-gating',
   'infer-skip-components-without-hooks-or-jsx',
   'class-component-with-render-helper',
   'fbt/fbtparam-with-jsx-element-content',
@@ -438,7 +437,7 @@ const skipFilter = new Set([
   'transitive-freeze-function-expressions',
 
   // nothing to compile/run
-  'repro-no-gating-import-without-compiled-functions',
+  'gating/repro-no-gating-import-without-compiled-functions',
 
   // TODOs
   'rules-of-hooks/todo.bail.rules-of-hooks-279ac76f53af',
@@ -477,23 +476,15 @@ const skipFilter = new Set([
   'invalid-jsx-lowercase-localvar',
 
   // bugs
-  'fbt/bug-fbt-plural-multiple-function-calls',
-  'fbt/bug-fbt-plural-multiple-mixed-call-tag',
-  `bug-capturing-func-maybealias-captured-mutate`,
+  'inner-function/nullable-objects/bug-invalid-array-map-manual',
   'bug-object-expression-computed-key-modified-during-after-construction-hoisted-sequence-expr',
-  'bug-invalid-hoisting-functionexpr',
+  `bug-capturing-func-maybealias-captured-mutate`,
   'bug-aliased-capture-aliased-mutate',
   'bug-aliased-capture-mutate',
   'bug-functiondecl-hoisting',
-  'bug-try-catch-maybe-null-dependency',
-  'bug-invalid-mixedreadonly-map-shape',
   'bug-type-inference-control-flow',
-  'reduce-reactive-deps/bug-infer-function-cond-access-not-hoisted',
   'bug-invalid-phi-as-dependency',
-  'reduce-reactive-deps/bug-merge-uncond-optional-chain-and-cond',
-  'original-reactive-scopes-fork/bug-nonmutating-capture-in-unsplittable-memo-block',
-  'original-reactive-scopes-fork/bug-hoisted-declaration-with-scope',
-  'bug-codegen-inline-iife',
+  'bug-ref-prefix-postfix-operator',
 
   // 'react-compiler-runtime' not yet supported
   'flag-enable-emit-hook-guards',
@@ -519,6 +510,14 @@ const skipFilter = new Set([
   'todo.lower-context-access-array-destructuring',
   'lower-context-selector-simple',
   'lower-context-acess-multiple',
+  'bug-separate-memoization-due-to-callback-capturing',
+
+  // SSR optimization rewrites files in a way that causes differences or warnings
+  'ssr/optimize-ssr',
+  'ssr/ssr-use-reducer',
+  'ssr/ssr-use-reducer-initializer',
+  'ssr/infer-event-handlers-from-setState',
+  'ssr/infer-event-handlers-from-startTransition',
 ]);
 
 export default skipFilter;

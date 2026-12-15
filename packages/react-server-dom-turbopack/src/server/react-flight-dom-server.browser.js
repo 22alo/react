@@ -9,11 +9,12 @@
 
 export {
   renderToReadableStream,
-  prerender as unstable_prerender,
+  prerender,
   decodeReply,
   decodeAction,
   decodeFormState,
   registerServerReference,
+  registerServerObjectReference,
   registerClientReference,
   createClientModuleProxy,
   createTemporaryReferenceSet,

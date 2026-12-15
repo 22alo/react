@@ -22,12 +22,11 @@ jest.mock('shared/ReactFeatureFlags', () => {
   actual.enableScopeAPI = true;
   actual.enableTaint = false;
 
+  // Some value that doesn't impact existing tests
+  actual.ownerStackLimit = __VARIANT__ ? 500 : 1e4;
+
   return actual;
 });
-
-jest.mock('react-noop-renderer', () =>
-  jest.requireActual('react-noop-renderer/persistent')
-);
 
 global.__PERSISTENT__ = true;
 global.__XPLAT__ = true;

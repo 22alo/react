@@ -17,6 +17,7 @@ import {
   ReactiveStatement,
   ReactiveTerminalStatement,
   makeInstructionId,
+  makePropertyLiteral,
   promoteTemporary,
 } from '../HIR';
 import {createTemporaryPlace} from '../HIR/HIRBuilder';
@@ -163,18 +164,22 @@ class Transform extends ReactiveFunctionTransform<State> {
         const symbolTemp = createTemporaryPlace(this.env, loc);
         const forTemp = createTemporaryPlace(this.env, loc);
         const argTemp = createTemporaryPlace(this.env, loc);
+        const isSymbolShadowed = this.env.isGlobalShadowed('Symbol');
+        const globalTemp = isSymbolShadowed
+          ? createTemporaryPlace(this.env, loc)
+          : symbolTemp;
         scopeBlock.instructions = [
           {
             kind: 'instruction',
             instruction: {
               id: makeInstructionId(0),
               loc,
-              lvalue: {...symbolTemp},
+              lvalue: {...globalTemp},
               value: {
                 kind: 'LoadGlobal',
                 binding: {
                   kind: 'Global',
-                  name: 'Symbol',
+                  name: isSymbolShadowed ? 'globalThis' : 'Symbol',
                 },
                 loc,
               },
@@ -189,7 +194,7 @@ class Transform extends ReactiveFunctionTransform<State> {
               value: {
                 kind: 'PropertyLoad',
                 object: {...symbolTemp},
-                property: 'for',
+                property: makePropertyLiteral('for'),
                 loc,
               },
             },
@@ -260,6 +265,22 @@ class Transform extends ReactiveFunctionTransform<State> {
             },
           },
         ];
+        if (isSymbolShadowed) {
+          scopeBlock.instructions.splice(1, 0, {
+            kind: 'instruction',
+            instruction: {
+              id: makeInstructionId(0),
+              loc,
+              lvalue: {...symbolTemp},
+              value: {
+                kind: 'PropertyLoad',
+                object: {...globalTemp},
+                property: makePropertyLiteral('Symbol'),
+                loc,
+              },
+            },
+          });
+        }
       } else {
         /*
          * Not the outermost scope, but we save the early return information in case there are other

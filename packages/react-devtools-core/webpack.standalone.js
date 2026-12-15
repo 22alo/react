@@ -72,7 +72,7 @@ module.exports = {
   node: {
     // Don't replace __dirname!
     // This would break the standalone DevTools ability to load the backend.
-    // see https://github.com/facebook/react-devtools/issues/1269
+    // see https://github.com/react/react-devtools/issues/1269
     __dirname: false,
 
     global: false,
@@ -88,6 +88,9 @@ module.exports = {
       __PROFILE__: false,
       __TEST__: NODE_ENV === 'test',
       __IS_NATIVE__: true,
+      __IS_FIREFOX__: false,
+      __IS_CHROME__: false,
+      __IS_EDGE__: false,
       'process.env.DEVTOOLS_PACKAGE': `"react-devtools-core"`,
       'process.env.DEVTOOLS_VERSION': `"${DEVTOOLS_VERSION}"`,
       'process.env.EDITOR_URL': EDITOR_URL != null ? `"${EDITOR_URL}"` : null,
@@ -104,6 +107,7 @@ module.exports = {
           {
             loader: 'workerize-loader',
             options: {
+              // Workers would have to be exposed on a public path in order to outline them.
               inline: true,
               name: '[name]',
             },
@@ -133,8 +137,12 @@ module.exports = {
               // which in turn avoids a nasty Electron/Chromium bug that breaks DevTools in Nuclide.
               // (Calls to URL.createObjectURL seem to crash the webview process.)
               sourceMap: __DEV__,
-              modules: true,
-              localIdentName: '[local]___[hash:base64:5]',
+              modules: {
+                localIdentName: '[local]___[hash:base64:5]',
+                // Keep `import styles from './Foo.css'` working (css-loader 7 defaults to named exports).
+                namedExport: false,
+                exportLocalsConvention: 'as-is',
+              },
             },
           },
         ],

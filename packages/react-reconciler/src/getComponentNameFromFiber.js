@@ -11,9 +11,7 @@ import type {ReactContext, ReactConsumerType} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
 
 import {
-  disableLegacyMode,
   enableLegacyHidden,
-  enableRenderableContext,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
@@ -36,8 +34,6 @@ import {
   MemoComponent,
   SimpleMemoComponent,
   LazyComponent,
-  IncompleteClassComponent,
-  IncompleteFunctionComponent,
   DehydratedFragment,
   SuspenseListComponent,
   ScopeComponent,
@@ -47,6 +43,7 @@ import {
   TracingMarkerComponent,
   Throw,
   ViewTransitionComponent,
+  ActivityComponent,
 } from 'react-reconciler/src/ReactWorkTags';
 import getComponentNameFromType from 'shared/getComponentNameFromType';
 import {REACT_STRICT_MODE_TYPE} from 'shared/ReactSymbols';
@@ -60,7 +57,7 @@ function getWrappedName(
 ): string {
   const functionName = innerType.displayName || innerType.name || '';
   return (
-    (outerType: any).displayName ||
+    (outerType as any).displayName ||
     (functionName !== '' ? `${wrapperName}(${functionName})` : wrapperName)
   );
 }
@@ -74,7 +71,7 @@ export function getComponentNameFromOwner(
   owner: Fiber | ReactComponentInfo,
 ): string | null {
   if (typeof owner.tag === 'number') {
-    return getComponentNameFromFiber((owner: any));
+    return getComponentNameFromFiber(owner as any);
   }
   if (typeof owner.name === 'string') {
     return owner.name;
@@ -85,24 +82,16 @@ export function getComponentNameFromOwner(
 export default function getComponentNameFromFiber(fiber: Fiber): string | null {
   const {tag, type} = fiber;
   switch (tag) {
+    case ActivityComponent:
+      return 'Activity';
     case CacheComponent:
       return 'Cache';
     case ContextConsumer:
-      if (enableRenderableContext) {
-        const consumer: ReactConsumerType<any> = (type: any);
-        return getContextName(consumer._context) + '.Consumer';
-      } else {
-        const context: ReactContext<any> = (type: any);
-        return getContextName(context) + '.Consumer';
-      }
+      const consumer: ReactConsumerType<any> = type as any;
+      return getContextName(consumer._context) + '.Consumer';
     case ContextProvider:
-      if (enableRenderableContext) {
-        const context: ReactContext<any> = (type: any);
-        return getContextName(context) + '.Provider';
-      } else {
-        const provider = (type: any);
-        return getContextName(provider._context) + '.Provider';
-      }
+      const context: ReactContext<any> = type as any;
+      return getContextName(context);
     case DehydratedFragment:
       return 'DehydratedFragment';
     case ForwardRef:
@@ -130,7 +119,10 @@ export default function getComponentNameFromFiber(fiber: Fiber): string | null {
       }
       return 'Mode';
     case OffscreenComponent:
-      return 'Offscreen';
+      if (fiber.return !== null) {
+        return getComponentNameFromFiber(fiber.return);
+      }
+      return null;
     case Profiler:
       return 'Profiler';
     case ScopeComponent:
@@ -145,20 +137,14 @@ export default function getComponentNameFromFiber(fiber: Fiber): string | null {
       if (enableViewTransition) {
         return 'ViewTransition';
       }
+      break;
     // The display name for these tags come from the user-provided type:
-    // Fallthrough
-    case IncompleteClassComponent:
-    case IncompleteFunctionComponent:
-      if (disableLegacyMode) {
-        break;
-      }
-    // Fallthrough
     case ClassComponent:
     case FunctionComponent:
     case MemoComponent:
     case SimpleMemoComponent:
       if (typeof type === 'function') {
-        return (type: any).displayName || type.name || null;
+        return (type as any).displayName || type.name || null;
       }
       if (typeof type === 'string') {
         return type;

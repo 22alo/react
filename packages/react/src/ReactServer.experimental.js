@@ -17,6 +17,8 @@ import {
   REACT_SUSPENSE_TYPE,
   REACT_SUSPENSE_LIST_TYPE,
   REACT_VIEW_TRANSITION_TYPE,
+  REACT_ACTIVITY_TYPE,
+  REACT_OPTIMISTIC_KEY,
 } from 'shared/ReactSymbols';
 import {
   cloneElement,
@@ -30,15 +32,22 @@ import {
   useCallback,
   useDebugValue,
   useMemo,
-  useActionState,
   getCacheForType,
 } from './ReactHooks';
 import {forwardRef} from './ReactForwardRef';
 import {lazy} from './ReactLazy';
 import {memo} from './ReactMemo';
-import {cache} from './ReactCacheServer';
+import {cache, cacheSignal} from './ReactCacheServer';
+import {
+  createBitLedger,
+  createMaskLedger,
+  createMinLedger,
+  createMaxLedger,
+  createSetLedger,
+  addToLedger,
+  captureLedgers,
+} from './ReactLedgers';
 import {startTransition} from './ReactStartTransition';
-import {postpone} from './ReactPostpone';
 import version from 'shared/ReactVersion';
 
 const Children = {
@@ -57,10 +66,12 @@ export {
 
 export {
   Children,
+  REACT_ACTIVITY_TYPE as Activity,
   REACT_FRAGMENT_TYPE as Fragment,
   REACT_PROFILER_TYPE as Profiler,
   REACT_STRICT_MODE_TYPE as StrictMode,
   REACT_SUSPENSE_TYPE as Suspense,
+  REACT_VIEW_TRANSITION_TYPE as ViewTransition,
   cloneElement,
   createElement,
   createRef,
@@ -70,16 +81,23 @@ export {
   lazy,
   memo,
   cache,
+  cacheSignal,
+  createBitLedger,
+  createMaskLedger,
+  createMinLedger,
+  createMaxLedger,
+  createSetLedger,
+  addToLedger,
+  captureLedgers,
   startTransition,
   getCacheForType as unstable_getCacheForType,
-  postpone as unstable_postpone,
   useId,
   useCallback,
   useDebugValue,
   useMemo,
-  useActionState,
   version,
   // Experimental
   REACT_SUSPENSE_LIST_TYPE as unstable_SuspenseList,
-  REACT_VIEW_TRANSITION_TYPE as unstable_ViewTransition,
+  // enableOptimisticKey
+  REACT_OPTIMISTIC_KEY as optimisticKey,
 };

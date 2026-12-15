@@ -9,11 +9,14 @@
 
 export {
   renderToPipeableStream,
-  decodeReplyFromBusboy,
+  renderToReadableStream,
   decodeReply,
+  decodeReplyFromBusboy,
+  decodeReplyFromAsyncIterable,
   decodeAction,
   decodeFormState,
   registerServerReference,
+  registerServerObjectReference,
   registerClientReference,
   createClientModuleProxy,
   createTemporaryReferenceSet,

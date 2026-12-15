@@ -41,7 +41,6 @@ let waitFor;
 let waitForThrow;
 let waitForPaint;
 let assertLog;
-let useResourceEffect;
 let assertConsoleErrorDev;
 
 describe('ReactHooksWithNoopRenderer', () => {
@@ -69,8 +68,7 @@ describe('ReactHooksWithNoopRenderer', () => {
     useTransition = React.useTransition;
     useDeferredValue = React.useDeferredValue;
     Suspense = React.Suspense;
-    Activity = React.unstable_Activity;
-    useResourceEffect = React.experimental_useResourceEffect;
+    Activity = React.Activity;
     ContinuousEventPriority =
       require('react-reconciler/constants').ContinuousEventPriority;
     if (gate(flags => flags.enableSuspenseList)) {
@@ -236,19 +234,16 @@ describe('ReactHooksWithNoopRenderer', () => {
 
   it('throws when called outside the render phase', async () => {
     expect(() => useState(0)).toThrow(
-      "Cannot read property 'useState' of null",
+      "Cannot read properties of null (reading 'useState')",
     );
-    assertConsoleErrorDev(
-      [
-        'Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for' +
-          ' one of the following reasons:\n' +
-          '1. You might have mismatching versions of React and the renderer (such as React DOM)\n' +
-          '2. You might be breaking the Rules of Hooks\n' +
-          '3. You might have more than one copy of React in the same app\n' +
-          'See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for' +
+        ' one of the following reasons:\n' +
+        '1. You might have mismatching versions of React and the renderer (such as React DOM)\n' +
+        '2. You might be breaking the Rules of Hooks\n' +
+        '3. You might have more than one copy of React in the same app\n' +
+        'See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.',
+    ]);
   });
 
   describe('useState', () => {
@@ -737,6 +732,61 @@ describe('ReactHooksWithNoopRenderer', () => {
       });
     });
 
+    it(
+      'preserves pending updates on later hooks that were not processed ' +
+        'before unwind',
+      async () => {
+        const thenable = {then() {}};
+
+        let setLabel;
+        function Foo({suspend}) {
+          return (
+            <Suspense fallback="Loading...">
+              <Bar suspend={suspend} />
+            </Suspense>
+          );
+        }
+
+        function Bar({suspend}) {
+          const [counter, setCounter] = useState(0);
+
+          if (suspend) {
+            setCounter(c => c + 1);
+            Scheduler.log('Suspend!');
+            throw thenable;
+          }
+
+          const [label, _setLabel] = useState('A');
+          setLabel = _setLabel;
+
+          return <Text text={`${label}:${counter}`} />;
+        }
+
+        const root = ReactNoop.createRoot();
+        root.render(<Foo suspend={false} />);
+
+        await waitForAll(['A:0']);
+        expect(root).toMatchRenderedOutput(<span prop="A:0" />);
+
+        await act(async () => {
+          React.startTransition(() => {
+            root.render(<Foo suspend={true} />);
+            setLabel('B');
+          });
+
+          await waitForAll(['Suspend!']);
+          expect(root).toMatchRenderedOutput(<span prop="A:0" />);
+
+          React.startTransition(() => {
+            root.render(<Foo suspend={false} />);
+          });
+
+          await waitForAll(['B:0']);
+          expect(root).toMatchRenderedOutput(<span prop="B:0" />);
+        });
+      },
+    );
+
     it('regression: render phase updates cause lower pri work to be dropped', async () => {
       let setRow;
       function ScrollView() {
@@ -878,7 +928,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 8" />);
     });
 
-    // Regression test for https://github.com/facebook/react/issues/14360
+    // Regression test for https://github.com/react/react/issues/14360
     it('handles dispatches with mixed priorities', async () => {
       const INCREMENT = 'INCREMENT';
 
@@ -1601,45 +1651,6 @@ describe('ReactHooksWithNoopRenderer', () => {
 
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 1" />);
     });
-
-    // @gate !disableLegacyMode
-    it(
-      'in legacy mode, useEffect is deferred and updates finish synchronously ' +
-        '(in a single batch)',
-      async () => {
-        function Counter(props) {
-          const [count, updateCount] = useState('(empty)');
-          useEffect(() => {
-            // Update multiple times. These should all be batched together in
-            // a single render.
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-          }, [props.count]);
-          return <Text text={'Count: ' + count} />;
-        }
-        await act(() => {
-          ReactNoop.flushSync(() => {
-            ReactNoop.renderLegacySyncRoot(<Counter count={0} />);
-          });
-
-          // Even in legacy mode, effects are deferred until after paint
-          assertLog(['Count: (empty)']);
-          expect(ReactNoop).toMatchRenderedOutput(
-            <span prop="Count: (empty)" />,
-          );
-        });
-
-        // effects get forced on exiting act()
-        // There were multiple updates, but there should only be a
-        // single render
-        assertLog(['Count: 0']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 0" />);
-      },
-    );
 
     it('flushSync is not allowed', async () => {
       function Counter(props) {
@@ -3049,7 +3060,6 @@ describe('ReactHooksWithNoopRenderer', () => {
       });
     });
 
-    // @gate enableActivity
     it('warns when setState is called from offscreen deleted insertion effect cleanup', async () => {
       function App(props) {
         const [, setX] = useState(0);
@@ -3076,14 +3086,10 @@ describe('ReactHooksWithNoopRenderer', () => {
       await act(() => {
         root.render(<Activity mode="hidden" />);
       });
-      assertConsoleErrorDev(
-        gate('enableHiddenSubtreeInsertionEffectCleanup')
-          ? [
-              'useInsertionEffect must not schedule updates.\n' +
-                '    in App (at **)',
-            ]
-          : [],
-      );
+      assertConsoleErrorDev([
+        'useInsertionEffect must not schedule updates.\n' +
+          '    in App (at **)',
+      ]);
 
       // Should not warn for regular effects after throw.
       function NotInsertion() {
@@ -3311,760 +3317,6 @@ describe('ReactHooksWithNoopRenderer', () => {
     });
   });
 
-  // @gate enableUseResourceEffectHook
-  describe('useResourceEffect', () => {
-    class Resource {
-      isDeleted: false;
-      id: string;
-      opts: mixed;
-      constructor(id, opts) {
-        this.id = id;
-        this.opts = opts;
-      }
-      update(opts) {
-        if (this.isDeleted) {
-          console.error('Cannot update deleted resource');
-          return;
-        }
-        this.opts = opts;
-      }
-      destroy() {
-        this.isDeleted = true;
-      }
-    }
-
-    // @gate !enableUseResourceEffectHook
-    it('is null when flag is disabled', async () => {
-      expect(useResourceEffect).toBeUndefined();
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('validates create return value', async () => {
-      function App({id}) {
-        useResourceEffect(() => {
-          Scheduler.log(`create(${id})`);
-        }, [id]);
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} />);
-      });
-      assertConsoleErrorDev(
-        [
-          'useResourceEffect must provide a callback which returns a resource. ' +
-            'If a managed resource is not needed here, use useEffect. Received undefined',
-        ],
-        {withoutStack: true},
-      );
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('validates non-empty update deps', async () => {
-      function App({id}) {
-        useResourceEffect(
-          () => {
-            Scheduler.log(`create(${id})`);
-            return {};
-          },
-          [id],
-          () => {
-            Scheduler.log('update');
-          },
-          [],
-        );
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} />);
-      });
-      assertConsoleErrorDev([
-        'useResourceEffect received a dependency array with no dependencies. ' +
-          'When specified, the dependency array must have at least one dependency.\n' +
-          '    in App (at **)',
-      ]);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('simple mount and update', async () => {
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jack" />);
-      });
-      assertLog(['create(1, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Lauren" />);
-      });
-      assertLog(['update(1, Lauren)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Lauren" />);
-      });
-      assertLog([]);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jordan" />);
-      });
-      assertLog(['update(1, Jordan)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={2} username="Jack" />);
-      });
-      assertLog(['destroy(1, Jordan)', 'create(2, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(null);
-      });
-      assertLog(['destroy(2, Jack)']);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('simple mount with no update', async () => {
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jack" />);
-      });
-      assertLog(['create(1, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(null);
-      });
-      assertLog(['destroy(1, Jack)']);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('calls update on every render if no deps are specified', async () => {
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jack" />);
-      });
-      assertLog(['create(1, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jack" />);
-      });
-      assertLog(['update(1, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={2} username="Jack" />);
-      });
-      assertLog(['create(2, Jack)', 'update(2, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={2} username="Lauren" />);
-      });
-
-      assertLog(['update(2, Lauren)']);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('does not unmount previous useResourceEffect between updates', async () => {
-      function App({id}) {
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id);
-            Scheduler.log(`create(${resource.id})`);
-            return resource;
-          },
-          [],
-          resource => {
-            Scheduler.log(`update(${resource.id})`);
-          },
-          undefined,
-          resource => {
-            Scheduler.log(`destroy(${resource.id})`);
-            resource.destroy();
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-
-      await act(async () => {
-        ReactNoop.render(<App id={0} />, () => Scheduler.log('Sync effect'));
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-      });
-
-      assertLog(['create(0)']);
-
-      await act(async () => {
-        ReactNoop.render(<App id={1} />, () => Scheduler.log('Sync effect'));
-        await waitFor(['Id: 1', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 1" />);
-      });
-
-      assertLog(['update(0)']);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('unmounts only on deletion', async () => {
-      function App({id}) {
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id);
-            Scheduler.log(`create(${resource.id})`);
-            return resource;
-          },
-          undefined,
-          resource => {
-            Scheduler.log(`update(${resource.id})`);
-          },
-          undefined,
-          resource => {
-            Scheduler.log(`destroy(${resource.id})`);
-            resource.destroy();
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-      await act(async () => {
-        ReactNoop.render(<App id={0} />, () => Scheduler.log('Sync effect'));
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-      });
-
-      assertLog(['create(0)']);
-
-      ReactNoop.render(null);
-      await waitForAll(['destroy(0)']);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('unmounts on deletion', async () => {
-      function Wrapper(props) {
-        return <App {...props} />;
-      }
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-
-      await act(async () => {
-        ReactNoop.render(<Wrapper id={0} username="Sathya" />, () =>
-          Scheduler.log('Sync effect'),
-        );
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-      });
-
-      assertLog(['create(0, Sathya)']);
-
-      await act(async () => {
-        ReactNoop.render(<Wrapper id={0} username="Lauren" />, () =>
-          Scheduler.log('Sync effect'),
-        );
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-      });
-
-      assertLog(['update(0, Lauren)']);
-
-      ReactNoop.render(null);
-      await waitForAll(['destroy(0, Lauren)']);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('handles errors in create on mount', async () => {
-      function App({id}) {
-        useResourceEffect(
-          () => {
-            Scheduler.log(`Mount A [${id}]`);
-            return {};
-          },
-          undefined,
-          undefined,
-          undefined,
-          resource => {
-            Scheduler.log(`Unmount A [${id}]`);
-          },
-        );
-        useResourceEffect(
-          () => {
-            Scheduler.log('Oops!');
-            throw new Error('Oops!');
-            // eslint-disable-next-line no-unreachable
-            Scheduler.log(`Mount B [${id}]`);
-            return {};
-          },
-          undefined,
-          undefined,
-          undefined,
-          resource => {
-            Scheduler.log(`Unmount B [${id}]`);
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-      await expect(async () => {
-        await act(async () => {
-          ReactNoop.render(<App id={0} />, () => Scheduler.log('Sync effect'));
-          await waitFor(['Id: 0', 'Sync effect']);
-          expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-        });
-      }).rejects.toThrow('Oops');
-
-      assertLog([
-        'Mount A [0]',
-        'Oops!',
-        // Clean up effect A. There's no effect B to clean-up, because it
-        // never mounted.
-        'Unmount A [0]',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('handles errors in create on update', async () => {
-      function App({id}) {
-        useResourceEffect(
-          () => {
-            Scheduler.log(`Mount A [${id}]`);
-            return {};
-          },
-          [],
-          () => {
-            if (id === 1) {
-              Scheduler.log('Oops!');
-              throw new Error('Oops error!');
-            }
-            Scheduler.log(`Update A [${id}]`);
-          },
-          [id],
-          () => {
-            Scheduler.log(`Unmount A [${id}]`);
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-      await act(async () => {
-        ReactNoop.render(<App id={0} />, () => Scheduler.log('Sync effect'));
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-        ReactNoop.flushPassiveEffects();
-        assertLog(['Mount A [0]']);
-      });
-
-      await expect(async () => {
-        await act(async () => {
-          // This update will trigger an error
-          ReactNoop.render(<App id={1} />, () => Scheduler.log('Sync effect'));
-          await waitFor(['Id: 1', 'Sync effect']);
-          expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 1" />);
-          ReactNoop.flushPassiveEffects();
-          assertLog(['Oops!', 'Unmount A [1]']);
-          expect(ReactNoop).toMatchRenderedOutput(null);
-        });
-      }).rejects.toThrow('Oops error!');
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('handles errors in destroy on update', async () => {
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`Mount A [${id}, ${resource.opts.username}]`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`Update A [${id}, ${resource.opts.username}]`);
-          },
-          [opts],
-          resource => {
-            Scheduler.log(`Oops, ${resource.opts.username}!`);
-            if (id === 1) {
-              throw new Error(`Oops ${resource.opts.username} error!`);
-            }
-            Scheduler.log(`Unmount A [${id}, ${resource.opts.username}]`);
-          },
-        );
-        return <Text text={'Id: ' + id} />;
-      }
-      await act(async () => {
-        ReactNoop.render(<App id={0} username="Lauren" />, () =>
-          Scheduler.log('Sync effect'),
-        );
-        await waitFor(['Id: 0', 'Sync effect']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 0" />);
-        ReactNoop.flushPassiveEffects();
-        assertLog(['Mount A [0, Lauren]']);
-      });
-
-      await expect(async () => {
-        await act(async () => {
-          // This update will trigger an error during passive effect unmount
-          ReactNoop.render(<App id={1} username="Sathya" />, () =>
-            Scheduler.log('Sync effect'),
-          );
-          await waitFor(['Id: 1', 'Sync effect']);
-          expect(ReactNoop).toMatchRenderedOutput(<span prop="Id: 1" />);
-          ReactNoop.flushPassiveEffects();
-          assertLog(['Oops, Lauren!', 'Mount A [1, Sathya]', 'Oops, Sathya!']);
-        });
-        // TODO(lauren) more explicit assertions. this is weird because we
-        // destroy both the first and second resource
-      }).rejects.toThrow();
-
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
-
-    // @gate enableUseResourceEffectHook && enableActivity
-    it('composes with activity', async () => {
-      function App({id, username}) {
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return null;
-      }
-
-      const root = ReactNoop.createRoot();
-      await act(() => {
-        root.render(
-          <Activity mode="hidden">
-            <App id={0} username="Rick" />
-          </Activity>,
-        );
-      });
-      assertLog([]);
-
-      await act(() => {
-        root.render(
-          <Activity mode="hidden">
-            <App id={0} username="Lauren" />
-          </Activity>,
-        );
-      });
-      assertLog([]);
-
-      await act(() => {
-        root.render(
-          <Activity mode="visible">
-            <App id={0} username="Rick" />
-          </Activity>,
-        );
-      });
-      assertLog(['create(0, Rick)']);
-
-      await act(() => {
-        root.render(
-          <Activity mode="visible">
-            <App id={0} username="Lauren" />
-          </Activity>,
-        );
-      });
-      assertLog(['update(0, Lauren)']);
-
-      await act(() => {
-        root.render(
-          <Activity mode="hidden">
-            <App id={0} username="Lauren" />
-          </Activity>,
-        );
-      });
-      assertLog(['destroy(0, Lauren)']);
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('composes with suspense', async () => {
-      function TextBox({text}) {
-        return <AsyncText text={text} ms={0} />;
-      }
-      let setUsername_;
-      function App({id}) {
-        const [username, setUsername] = useState('Mofei');
-        setUsername_ = setUsername;
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return (
-          <>
-            <Text text={'Sync: ' + username} />
-            <Suspense fallback={<Text text={'Loading'} />}>
-              <TextBox text={username} />
-            </Suspense>
-          </>
-        );
-      }
-
-      await act(async () => {
-        ReactNoop.render(<App id={0} />);
-        await waitFor([
-          'Sync: Mofei',
-          'Suspend! [Mofei]',
-          'Loading',
-          'create(0, Mofei)',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput(
-          <>
-            <span prop="Sync: Mofei" />
-            <span prop="Loading" />
-          </>,
-        );
-        ReactNoop.flushPassiveEffects();
-        assertLog([]);
-
-        Scheduler.unstable_advanceTime(10);
-        await advanceTimers(10);
-        assertLog(['Promise resolved [Mofei]']);
-      });
-      assertLog(['Mofei']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Sync: Mofei" />
-          <span prop="Mofei" />
-        </>,
-      );
-
-      await act(async () => {
-        ReactNoop.render(<App id={1} />, () => Scheduler.log('Sync effect'));
-        await waitFor([
-          'Sync: Mofei',
-          'Mofei',
-          'Sync effect',
-          'destroy(0, Mofei)',
-          'create(1, Mofei)',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput(
-          <>
-            <span prop="Sync: Mofei" />
-            <span prop="Mofei" />
-          </>,
-        );
-        ReactNoop.flushPassiveEffects();
-        assertLog([]);
-      });
-
-      await act(async () => {
-        setUsername_('Lauren');
-        await waitFor([
-          'Sync: Lauren',
-          'Suspend! [Lauren]',
-          'Loading',
-          'update(1, Lauren)',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput(
-          <>
-            <span prop="Sync: Lauren" />
-            <span hidden={true} prop="Mofei" />
-            <span prop="Loading" />
-          </>,
-        );
-        ReactNoop.flushPassiveEffects();
-        assertLog([]);
-
-        Scheduler.unstable_advanceTime(10);
-        await advanceTimers(10);
-        assertLog(['Promise resolved [Lauren]']);
-      });
-      assertLog(['Lauren']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Sync: Lauren" />
-          <span prop="Lauren" />
-        </>,
-      );
-    });
-
-    // @gate enableUseResourceEffectHook
-    it('composes with other kinds of effects', async () => {
-      let rerender;
-      function App({id, username}) {
-        const [count, rerender_] = useState(0);
-        rerender = rerender_;
-        const opts = useMemo(() => {
-          return {username};
-        }, [username]);
-        useEffect(() => {
-          Scheduler.log(`useEffect(${count})`);
-        }, [count]);
-        useResourceEffect(
-          () => {
-            const resource = new Resource(id, opts);
-            Scheduler.log(`create(${resource.id}, ${resource.opts.username})`);
-            return resource;
-          },
-          [id],
-          resource => {
-            resource.update(opts);
-            Scheduler.log(`update(${resource.id}, ${resource.opts.username})`);
-          },
-          [opts],
-          resource => {
-            resource.destroy();
-            Scheduler.log(`destroy(${resource.id}, ${resource.opts.username})`);
-          },
-        );
-        return null;
-      }
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jack" />);
-      });
-      assertLog(['useEffect(0)', 'create(1, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Lauren" />);
-      });
-      assertLog(['update(1, Lauren)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Lauren" />);
-      });
-      assertLog([]);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Jordan" />);
-      });
-      assertLog(['update(1, Jordan)']);
-
-      await act(() => {
-        rerender(n => n + 1);
-      });
-      assertLog(['useEffect(1)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={1} username="Mofei" />);
-      });
-      assertLog(['update(1, Mofei)']);
-
-      await act(() => {
-        ReactNoop.render(<App id={2} username="Jack" />);
-      });
-      assertLog(['destroy(1, Mofei)', 'create(2, Jack)']);
-
-      await act(() => {
-        ReactNoop.render(null);
-      });
-      assertLog(['destroy(2, Jack)']);
-    });
-  });
-
   describe('useCallback', () => {
     it('memoizes callback by comparing inputs', async () => {
       class IncrementButton extends React.PureComponent {
@@ -4255,7 +3507,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       expect(counter.current.count).toBe(0);
     });
 
-    // Regression test for https://github.com/facebook/react/issues/14782
+    // Regression test for https://github.com/react/react/issues/14782
     it('automatically updates when deps are not specified', async () => {
       const INCREMENT = 'INCREMENT';
 
@@ -4414,8 +3666,8 @@ describe('ReactHooksWithNoopRenderer', () => {
         'A',
         'Suspend! [A]',
         'Loading',
-
-        ...(gate('enableSiblingPrerendering') ? ['Suspend! [A]'] : []),
+        // pre-warming
+        'Suspend! [A]',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>

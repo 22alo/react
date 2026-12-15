@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {ReactComponentInfo} from 'shared/ReactTypes';
+import type {ReactComponentInfo, ReactAsyncInfo} from 'shared/ReactTypes';
 import type {LazyComponent} from 'react/src/ReactLazy';
 
 import {
@@ -26,10 +26,7 @@ import {
   REACT_VIEW_TRANSITION_TYPE,
 } from 'shared/ReactSymbols';
 
-import {
-  enableOwnerStacks,
-  enableViewTransition,
-} from 'shared/ReactFeatureFlags';
+import {enableViewTransition} from 'shared/ReactFeatureFlags';
 
 import {formatOwnerStack} from 'shared/ReactOwnerStackFrames';
 
@@ -40,7 +37,8 @@ export type ComponentStackNode = {
     | string
     | Function
     | LazyComponent<any, any>
-    | ReactComponentInfo,
+    | ReactComponentInfo
+    | ReactAsyncInfo,
   owner?: null | ReactComponentInfo | ComponentStackNode, // DEV only
   stack?: null | string | Error, // DEV only
 };
@@ -67,16 +65,17 @@ function describeComponentStackByType(
       return describeFunctionComponentFrame(type);
     }
   }
+  // $FlowFixMe[invalid-compare]
   if (typeof type === 'object' && type !== null) {
     switch (type.$$typeof) {
       case REACT_FORWARD_REF_TYPE: {
-        return describeFunctionComponentFrame((type: any).render);
+        return describeFunctionComponentFrame((type as any).render);
       }
       case REACT_MEMO_TYPE: {
-        return describeFunctionComponentFrame((type: any).type);
+        return describeFunctionComponentFrame((type as any).type);
       }
       case REACT_LAZY_TYPE: {
-        const lazyComponent: LazyComponent<any, any> = (type: any);
+        const lazyComponent: LazyComponent<any, any> = type as any;
         const payload = lazyComponent._payload;
         const init = lazyComponent._init;
         try {
@@ -89,7 +88,7 @@ function describeComponentStackByType(
       }
     }
     if (typeof type.name === 'string') {
-      return describeDebugInfoFrame(type.name, type.env);
+      return describeDebugInfoFrame(type.name, type.env, type.debugLocation);
     }
   }
   switch (type) {
@@ -134,7 +133,7 @@ function describeFunctionComponentFrameWithoutLineNumber(fn: Function): string {
 export function getOwnerStackByComponentStackNodeInDev(
   componentStack: ComponentStackNode,
 ): string {
-  if (!enableOwnerStacks || !__DEV__) {
+  if (!__DEV__) {
     return '';
   }
   try {
@@ -175,7 +174,7 @@ export function getOwnerStackByComponentStackNodeInDev(
         owner = owner.owner;
       } else {
         // Client Component
-        const node: ComponentStackNode = (owner: any);
+        const node: ComponentStackNode = owner as any;
         if (node.stack != null) {
           if (typeof node.stack !== 'string') {
             ownerStack = node.stack = formatOwnerStack(node.stack);

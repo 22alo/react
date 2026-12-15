@@ -287,6 +287,10 @@ describe('ReactIncrementalErrorHandling', () => {
       'commit',
       'commit',
     ]);
+    assertConsoleErrorDev([
+      'Error: There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' +
+        '\n    in <stack>',
+    ]);
     expect(ReactNoop).toMatchRenderedOutput(
       <span prop="Everything is fine." />,
     );
@@ -338,6 +342,10 @@ describe('ReactIncrementalErrorHandling', () => {
       // Nothing commits until the second update completes.
       'commit',
       'commit',
+    ]);
+    assertConsoleErrorDev([
+      'Error: There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' +
+        '\n    in <stack>',
     ]);
     // This should not include the offscreen content
     expect(ReactNoop).toMatchRenderedOutput(
@@ -1222,8 +1230,7 @@ describe('ReactIncrementalErrorHandling', () => {
         '    in Provider (at **)',
       'Connector uses the legacy contextTypes API which will be removed soon. ' +
         'Use React.createContext() with React.useContext() instead. (https://react.dev/link/legacy-context)\n' +
-        '    in Connector (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Provider (at **)'),
+        '    in Connector (at **)',
     ]);
 
     // If the context stack does not unwind, span will get 'abcde'
@@ -1254,23 +1261,6 @@ describe('ReactIncrementalErrorHandling', () => {
       </ErrorBoundary>,
     );
     await waitForAll([]);
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev([
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined. ' +
-          "You likely forgot to export your component from the file it's defined in, " +
-          'or you might have mixed up default and named imports.\n' +
-          '    in BrokenRender (at **)\n' +
-          '    in ErrorBoundary (at **)',
-        // React retries once on error
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined. ' +
-          "You likely forgot to export your component from the file it's defined in, " +
-          'or you might have mixed up default and named imports.\n' +
-          '    in BrokenRender (at **)\n' +
-          '    in ErrorBoundary (at **)',
-      ]);
-    }
 
     expect(ReactNoop).toMatchRenderedOutput(
       <span
@@ -1319,23 +1309,7 @@ describe('ReactIncrementalErrorHandling', () => {
       </ErrorBoundary>,
     );
     await waitForAll([]);
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev([
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined. ' +
-          "You likely forgot to export your component from the file it's defined in, " +
-          'or you might have mixed up default and named imports.\n' +
-          '    in BrokenRender (at **)\n' +
-          '    in ErrorBoundary (at **)',
-        // React retries once on error
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined. ' +
-          "You likely forgot to export your component from the file it's defined in, " +
-          'or you might have mixed up default and named imports.\n' +
-          '    in BrokenRender (at **)\n' +
-          '    in ErrorBoundary (at **)',
-      ]);
-    }
+
     expect(ReactNoop).toMatchRenderedOutput(
       <span
         prop={
@@ -1354,17 +1328,6 @@ describe('ReactIncrementalErrorHandling', () => {
   it('recovers from uncaught reconciler errors', async () => {
     const InvalidType = undefined;
     ReactNoop.render(<InvalidType />);
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev(
-        [
-          'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-            'or a class/function (for composite components) but got: undefined. ' +
-            "You likely forgot to export your component from the file it's defined in, " +
-            'or you might have mixed up default and named imports.',
-        ],
-        {withoutStack: true},
-      );
-    }
 
     await waitForThrow(
       'Element type is invalid: expected a string (for built-in components) or ' +
@@ -1831,6 +1794,10 @@ describe('ReactIncrementalErrorHandling', () => {
     });
 
     // Should finish without throwing.
+    assertConsoleErrorDev([
+      'Error: There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' +
+        '\n    in <stack>',
+    ]);
     expect(root).toMatchRenderedOutput('Everything is fine.');
   });
 
@@ -1877,6 +1844,10 @@ describe('ReactIncrementalErrorHandling', () => {
     });
     // Should render the final state without throwing the error.
     assertLog(['Everything is fine.']);
+    assertConsoleErrorDev([
+      'Error: There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' +
+        '\n    in <stack>',
+    ]);
     expect(root).toMatchRenderedOutput('Everything is fine.');
   });
 

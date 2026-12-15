@@ -14,7 +14,6 @@ let React;
 let ReactTestRenderer;
 let ReactDebugTools;
 let act;
-let assertConsoleErrorDev;
 let useMemoCache;
 
 function normalizeSourceLoc(tree) {
@@ -34,7 +33,7 @@ describe('ReactHooksInspectionIntegration', () => {
     jest.resetModules();
     React = require('react');
     ReactTestRenderer = require('react-test-renderer');
-    ({act, assertConsoleErrorDev} = require('internal-test-utils'));
+    ({act} = require('internal-test-utils'));
     ReactDebugTools = require('react-debug-tools');
     useMemoCache = require('react/compiler-runtime').c;
   });
@@ -886,7 +885,7 @@ describe('ReactHooksInspectionIntegration', () => {
           "hookSource": {
             "columnNumber": 0,
             "fileName": "**",
-            "functionName": undefined,
+            "functionName": null,
             "lineNumber": 0,
           },
           "id": 0,
@@ -1209,6 +1208,71 @@ describe('ReactHooksInspectionIntegration', () => {
         },
       ]
     `);
+  });
+
+  it.each(['abc', null])(
+    'should inspect useDeferredValue state from older renderers (%s)',
+    async value => {
+      function Foo() {
+        React.useDeferredValue(value);
+        return null;
+      }
+      let renderer;
+      await act(() => {
+        renderer = ReactTestRenderer.create(<Foo />);
+      });
+      const fiber = renderer.root.findByType(Foo)._currentFiber();
+      // Older React renderers store the deferred value directly, without the
+      // {value, isInitial} wrapper. DevTools must still inspect those renderers.
+      fiber.memoizedState.memoizedState = value;
+      const tree = ReactDebugTools.inspectHooksOfFiber(fiber);
+      expect(tree[0].name).toBe('DeferredValue');
+      expect(tree[0].value).toBe(value);
+    },
+  );
+
+  it('should inspect useDeferredValue while it shows the initial value', async () => {
+    const never = new Promise(() => {});
+    function Child({value}) {
+      if (value === 'Final') {
+        React.use(never);
+      }
+      return value;
+    }
+    function Foo() {
+      const value = React.useDeferredValue('Final', 'Initial');
+      return <Child value={value} />;
+    }
+    let renderer;
+    await act(() => {
+      renderer = ReactTestRenderer.create(
+        <React.Suspense fallback="Loading">
+          <Foo />
+        </React.Suspense>,
+        {unstable_isConcurrent: true},
+      );
+    });
+    expect(renderer.toJSON()).toBe('Initial');
+    const fiber = renderer.root.findByType(Foo)._currentFiber();
+    const tree = ReactDebugTools.inspectHooksOfFiber(fiber);
+    expect(tree[0].name).toBe('DeferredValue');
+    expect(tree[0].value).toBe('Initial');
+  });
+
+  it('should inspect a useDeferredValue value that has an isInitial property', async () => {
+    const value = {isInitial: true, value: 'not the deferred value'};
+    function Foo() {
+      React.useDeferredValue(value);
+      return null;
+    }
+    let renderer;
+    await act(() => {
+      renderer = ReactTestRenderer.create(<Foo />);
+    });
+    const fiber = renderer.root.findByType(Foo)._currentFiber();
+    const tree = ReactDebugTools.inspectHooksOfFiber(fiber);
+    expect(tree[0].name).toBe('DeferredValue');
+    expect(tree[0].value).toBe(value);
   });
 
   it('should support useDeferredValue hook', async () => {
@@ -1553,7 +1617,7 @@ describe('ReactHooksInspectionIntegration', () => {
     expect(tree[0].id).toEqual(0);
     expect(tree[0].isStateEditable).toEqual(false);
     expect(tree[0].name).toEqual('Id');
-    expect(String(tree[0].value).startsWith(':r')).toBe(true);
+    expect(String(tree[0].value).startsWith('_r_')).toBe(true);
 
     expect(normalizeSourceLoc(tree)[1]).toMatchInlineSnapshot(`
       {
@@ -2319,60 +2383,6 @@ describe('ReactHooksInspectionIntegration', () => {
           ]
         `);
     });
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('should support defaultProps and lazy', async () => {
-    const Suspense = React.Suspense;
-
-    function Foo(props) {
-      const [value] = React.useState(props.defaultValue.slice(0, 3));
-      return <div>{value}</div>;
-    }
-    Foo.defaultProps = {
-      defaultValue: 'default',
-    };
-
-    async function fakeImport(result) {
-      return {default: result};
-    }
-
-    const LazyFoo = React.lazy(() => fakeImport(Foo));
-
-    const renderer = ReactTestRenderer.create(
-      <Suspense fallback="Loading...">
-        <LazyFoo />
-      </Suspense>,
-    );
-
-    await act(async () => await LazyFoo);
-    assertConsoleErrorDev([
-      'Foo: Support for defaultProps will be removed from function components in a future major release. Use JavaScript default parameters instead.' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? ''
-          : '\n    in Foo (at **)\n' + '   in Suspense (at **)'),
-    ]);
-
-    const childFiber = renderer.root._currentFiber();
-    const tree = ReactDebugTools.inspectHooksOfFiber(childFiber);
-    expect(normalizeSourceLoc(tree)).toMatchInlineSnapshot(`
-      [
-        {
-          "debugInfo": null,
-          "hookSource": {
-            "columnNumber": 0,
-            "fileName": "**",
-            "functionName": "Foo",
-            "lineNumber": 0,
-          },
-          "id": 0,
-          "isStateEditable": true,
-          "name": "State",
-          "subHooks": [],
-          "value": "def",
-        },
-      ]
-    `);
   });
 
   // This test case is based on an open source bug report:

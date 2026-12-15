@@ -528,10 +528,7 @@ describe('ReactTypeScriptClass', function () {
           '    in ProvideChildContextTypes (at **)',
         'StateBasedOnContext uses the legacy contextTypes API which will soon be removed. ' +
           'Use React.createContext() with static contextType instead. (https://react.dev/link/legacy-context)\n' +
-          (ReactFeatureFlags.enableOwnerStacks
-            ? '    in ProvideChildContextTypes.Object.<anonymous>.ProvideChildContextTypes (at **)'
-            : '    in StateBasedOnContext (at **)\n') +
-          '    in ProvideChildContextTypes (at **)',
+          '    in ProvideChildContextTypes.createElement (at **)',
       ]);
     });
   }
@@ -697,22 +694,16 @@ describe('ReactTypeScriptClass', function () {
     const ref = React.createRef();
     test(React.createElement(Inner, {name: 'foo', ref: ref}), 'DIV', 'foo');
     expect(() => ref.current.replaceState({})).toThrow();
-    assertConsoleWarnDev(
-      [
-        'replaceState(...) is deprecated in plain JavaScript React classes. ' +
-          'Refactor your code to use setState instead (see https://github.com/facebook/react/issues/3236).',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleWarnDev([
+      'replaceState(...) is deprecated in plain JavaScript React classes. ' +
+        'Refactor your code to use setState instead (see https://github.com/react/react/issues/3236).',
+    ]);
     expect(() => ref.current.isMounted()).toThrow();
-    assertConsoleWarnDev(
-      [
-        'isMounted(...) is deprecated in plain JavaScript React classes. ' +
-          'Instead, make sure to clean up subscriptions and pending requests in ' +
-          'componentWillUnmount to prevent memory leaks.',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleWarnDev([
+      'isMounted(...) is deprecated in plain JavaScript React classes. ' +
+        'Instead, make sure to clean up subscriptions and pending requests in ' +
+        'componentWillUnmount to prevent memory leaks.',
+    ]);
   });
 
   if (!ReactFeatureFlags.disableLegacyContext) {
@@ -724,10 +715,7 @@ describe('ReactTypeScriptClass', function () {
           '    in ProvideContext (at **)',
         'ReadContext uses the legacy contextTypes API which will soon be removed. ' +
           'Use React.createContext() with static contextType instead. (https://react.dev/link/legacy-context)\n' +
-          (ReactFeatureFlags.enableOwnerStacks
-            ? '    in ProvideContext.Object.<anonymous>.ProvideContext (at **)'
-            : '    in ReadContext (at **)\n') +
-          '    in ProvideContext (at **)',
+          '    in ProvideContext.createElement (at **)',
       ]);
     });
   }

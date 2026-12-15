@@ -9,6 +9,8 @@
 
 import {
   REACT_ELEMENT_TYPE,
+  REACT_LEDGER_TOTAL_TYPE,
+  REACT_LEDGER_DATA_TYPE,
   REACT_FORWARD_REF_TYPE,
   REACT_LAZY_TYPE,
   REACT_MEMO_TYPE,
@@ -51,6 +53,18 @@ function isObjectPrototype(object: any): boolean {
   return true;
 }
 
+export function isGetter(object: any, name: string): boolean {
+  const ObjectPrototype = Object.prototype;
+  if (object === ObjectPrototype || object === null) {
+    return false;
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(object, name);
+  if (descriptor === undefined) {
+    return isGetter(getPrototypeOf(object), name);
+  }
+  return typeof descriptor.get === 'function';
+}
+
 export function isSimpleObject(object: any): boolean {
   if (!isObjectPrototype(getPrototypeOf(object))) {
     return false;
@@ -80,9 +94,8 @@ export function isSimpleObject(object: any): boolean {
 export function objectName(object: mixed): string {
   // $FlowFixMe[method-unbinding]
   const name = Object.prototype.toString.call(object);
-  return name.replace(/^\[object (.*)\]$/, function (m, p0) {
-    return p0;
-  });
+  // Extract 'Object' from '[object Object]':
+  return name.slice(8, name.length - 1);
 }
 
 function describeKeyForErrorMessage(key: string): string {
@@ -104,6 +117,12 @@ export function describeValueForErrorMessage(value: mixed): string {
       if (value !== null && value.$$typeof === CLIENT_REFERENCE_TAG) {
         return describeClientReference(value);
       }
+      if (value !== null && value.$$typeof === REACT_LEDGER_DATA_TYPE) {
+        return 'LedgerData';
+      }
+      if (value !== null && value.$$typeof === REACT_LEDGER_TOTAL_TYPE) {
+        return 'LedgerTotal';
+      }
       const name = objectName(value);
       if (name === 'Object') {
         return '{...}';
@@ -111,10 +130,10 @@ export function describeValueForErrorMessage(value: mixed): string {
       return name;
     }
     case 'function': {
-      if ((value: any).$$typeof === CLIENT_REFERENCE_TAG) {
+      if ((value as any).$$typeof === CLIENT_REFERENCE_TAG) {
         return describeClientReference(value);
       }
-      const name = (value: any).displayName || value.name;
+      const name = (value as any).displayName || value.name;
       return name ? 'function ' + name : 'function';
     }
     default:
@@ -144,7 +163,7 @@ function describeElementType(type: any): string {
       case REACT_MEMO_TYPE:
         return describeElementType(type.type);
       case REACT_LAZY_TYPE: {
-        const lazyComponent: LazyComponent<any, any> = (type: any);
+        const lazyComponent: LazyComponent<any, any> = type as any;
         const payload = lazyComponent._payload;
         const init = lazyComponent._init;
         try {
@@ -233,6 +252,11 @@ export function describeObjectForErrorMessage(
       str = '<' + describeElementType(objectOrArray.type) + '/>';
     } else if (objectOrArray.$$typeof === CLIENT_REFERENCE_TAG) {
       return describeClientReference(objectOrArray);
+    } else if (objectOrArray.$$typeof === REACT_LEDGER_DATA_TYPE) {
+      // Avoid traversing the request held by ledger wrappers.
+      return 'LedgerData';
+    } else if (objectOrArray.$$typeof === REACT_LEDGER_TOTAL_TYPE) {
+      return 'LedgerTotal';
     } else if (__DEV__ && jsxPropsParents.has(objectOrArray)) {
       // Print JSX
       const type = jsxPropsParents.get(objectOrArray);

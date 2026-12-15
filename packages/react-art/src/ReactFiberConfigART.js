@@ -302,12 +302,41 @@ export function createInstance(type, props, internalInstanceHandle) {
   return instance;
 }
 
+export function cloneMutableInstance(instance, keepChildren) {
+  return instance;
+}
+
 export function createTextInstance(
   text,
   rootContainerInstance,
   internalInstanceHandle,
 ) {
   return text;
+}
+
+export function cloneMutableTextInstance(textInstance) {
+  return textInstance;
+}
+
+export type FragmentInstanceType = null;
+
+export function createFragmentInstance(fiber): null {
+  return null;
+}
+
+export function updateFragmentInstanceFiber(fiber, instance): void {
+  // Noop
+}
+
+export function commitNewChildToFragmentInstance(
+  child,
+  fragmentInstance,
+): void {
+  // Noop
+}
+
+export function deleteChildFromFragmentInstance(child, fragmentInstance): void {
+  // Noop
 }
 
 export function finalizeInitialChildren(domElement, type, props) {
@@ -383,7 +412,7 @@ export const isPrimaryRenderer = false;
 // The ART renderer shouldn't trigger missing act() warnings
 export const warnsIfNotActing = false;
 
-export const supportsMutation = true;
+export const supportsMutation: boolean = true;
 
 export function appendChild(parentInstance, child) {
   if (child.parentNode === parentInstance) {
@@ -475,9 +504,21 @@ export function restoreRootViewTransitionName(rootContainer) {
   // Noop
 }
 
+export function cloneRootViewTransitionContainer(rootContainer) {
+  throw new Error('Not implemented.');
+}
+
+export function removeRootViewTransitionClone(rootContainer, clone) {
+  throw new Error('Not implemented.');
+}
+
 export type InstanceMeasurement = null;
 
 export function measureInstance(instance) {
+  return null;
+}
+
+export function measureClonedInstance(instance) {
   return null;
 }
 
@@ -497,7 +538,22 @@ export function hasInstanceAffectedParent(
 }
 
 export function startViewTransition() {
-  return false;
+  return null;
+}
+
+export type RunningViewTransition = null;
+
+export function startGestureTransition() {
+  return null;
+}
+
+export function stopViewTransition(transition: RunningViewTransition) {}
+
+export function addViewTransitionFinishedListener(
+  transition: RunningViewTransition,
+  callback: () => void,
+) {
+  callback();
 }
 
 export type ViewTransitionInstance = null | {name: string, ...};
@@ -506,6 +562,12 @@ export function createViewTransitionInstance(
   name: string,
 ): ViewTransitionInstance {
   return null;
+}
+
+export type GestureTimeline = null;
+
+export function getCurrentGestureOffset(provider: GestureTimeline): number {
+  throw new Error('startGestureTransition is not yet supported in react-art.');
 }
 
 export function clearContainer(container) {
@@ -541,18 +603,32 @@ export function maySuspendCommit(type, props) {
   return false;
 }
 
+export function maySuspendCommitOnUpdate(type, oldProps, newProps) {
+  return false;
+}
+
+export function maySuspendCommitInSyncRender(type, props) {
+  return false;
+}
+
 export function preloadInstance(type, props) {
   // Return true to indicate it's already loaded
   return true;
 }
 
-export function startSuspendingCommit() {}
+export function startSuspendingCommit() {
+  return null;
+}
 
-export function suspendInstance(type, props) {}
+export function suspendInstance(state, instance, type, props) {}
 
-export function suspendOnActiveViewTransition(container) {}
+export function suspendOnActiveViewTransition(state, container) {}
 
-export function waitForCommitToBeReady() {
+export function waitForCommitToBeReady(timeoutOffset) {
+  return null;
+}
+
+export function getSuspendedCommitReason(state, rootContainer) {
   return null;
 }
 

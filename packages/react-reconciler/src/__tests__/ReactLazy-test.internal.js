@@ -116,6 +116,44 @@ describe('ReactLazy', () => {
     expect(root).toMatchRenderedOutput('Hi again');
   });
 
+  it('renders a lazy context provider', async () => {
+    const Context = React.createContext('default');
+    function ConsumerText() {
+      return <Text text={React.useContext(Context)} />;
+    }
+    // Context.Provider === Context, so we can lazy-load the context itself
+    const LazyProvider = lazy(() => fakeImport(Context));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyProvider value="Hi">
+          <ConsumerText />
+        </LazyProvider>
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+    expect(root).not.toMatchRenderedOutput('Hi');
+
+    await act(() => resolveFakeImport(Context));
+    assertLog(['Hi']);
+    expect(root).toMatchRenderedOutput('Hi');
+
+    // Should not suspend on update
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyProvider value="Hi again">
+          <ConsumerText />
+        </LazyProvider>
+      </Suspense>,
+    );
+    await waitForAll(['Hi again']);
+    expect(root).toMatchRenderedOutput('Hi again');
+  });
+
   it('can resolve synchronously without suspending', async () => {
     const LazyText = lazy(() => ({
       then(cb) {
@@ -240,9 +278,6 @@ describe('ReactLazy', () => {
         '  }\n\n' +
         'Your code should look like: \n  ' +
         "const MyComponent = lazy(() => import('./MyComponent'))\n" +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Lazy (at **)\n' + '    in Suspense (at **)\n') +
         '    in App (at **)',
       'lazy: Expected the result of a dynamic import() call. ' +
         'Instead received: function Text(props) {\n' +
@@ -251,9 +286,6 @@ describe('ReactLazy', () => {
         '  }\n\n' +
         'Your code should look like: \n  ' +
         "const MyComponent = lazy(() => import('./MyComponent'))\n" +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Lazy (at **)\n' + '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).not.toMatchRenderedOutput('Hi');
@@ -332,8 +364,8 @@ describe('ReactLazy', () => {
     await waitForAll([
       'Suspend! [LazyChildA]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['Suspend! [LazyChildB]'] : []),
+      // pre-warming
+      'Suspend! [LazyChildB]',
     ]);
     expect(root).not.toMatchRenderedOutput('AB');
 
@@ -345,21 +377,12 @@ describe('ReactLazy', () => {
       // we can unwrap the result synchronously if it already loaded. Like `use`.
       await waitFor([
         'A',
-
-        // When enableSiblingPrerendering is on, LazyChildB was already
-        // initialized. So it also already resolved when we called
-        // resolveFakeImport above. So it doesn't suspend again.
-        ...(gate('enableSiblingPrerendering')
-          ? ['B']
-          : ['Suspend! [LazyChildB]']),
+        // pre-warming: LazyChildB was already initialized. So it also already resolved
+        // when we called resolveFakeImport above. So it doesn't suspend again.
+        'B',
       ]);
     });
-    assertLog([
-      ...(gate('enableSiblingPrerendering') ? [] : ['A', 'B']),
-
-      'Did mount: A',
-      'Did mount: B',
-    ]);
+    assertLog(['Did mount: A', 'Did mount: B']);
     expect(root).toMatchRenderedOutput('AB');
 
     // Swap the position of A and B
@@ -713,65 +736,6 @@ describe('ReactLazy', () => {
     expect(root).toMatchRenderedOutput('A3');
   });
 
-  // @gate !disableDefaultPropsExceptForClasses
-  it('resolves defaultProps on the outer wrapper but warns', async () => {
-    function T(props) {
-      Scheduler.log(props.inner + ' ' + props.outer);
-      return props.inner + ' ' + props.outer;
-    }
-    T.defaultProps = {inner: 'Hi'};
-    const LazyText = lazy(() => fakeImport(T));
-    LazyText.defaultProps = {outer: 'Bye'};
-    assertConsoleErrorDev(
-      [
-        'It is not supported to assign `defaultProps` to ' +
-          'a lazy component import. Either specify them where the component ' +
-          'is defined, or create a wrapping component around it.',
-      ],
-      {withoutStack: true},
-    );
-
-    const root = ReactTestRenderer.create(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyText />
-      </Suspense>,
-      {
-        unstable_isConcurrent: true,
-      },
-    );
-
-    await waitForAll(['Loading...']);
-    expect(root).not.toMatchRenderedOutput('Hi Bye');
-
-    await act(() => resolveFakeImport(T));
-    assertLog(['Hi Bye']);
-    assertConsoleErrorDev([
-      'T: Support for defaultProps ' +
-        'will be removed from function components in a future major ' +
-        'release. Use JavaScript default parameters instead.\n' +
-        '    in T (at **)\n' +
-        '    in Suspense (at **)',
-    ]);
-
-    expect(root).toMatchRenderedOutput('Hi Bye');
-
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyText outer="World" />
-      </Suspense>,
-    );
-    await waitForAll(['Hi World']);
-    expect(root).toMatchRenderedOutput('Hi World');
-
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyText inner="Friends" />
-      </Suspense>,
-    );
-    await waitForAll(['Friends Bye']);
-    expect(root).toMatchRenderedOutput('Friends Bye');
-  });
-
   it('throws with a useful error when wrapping invalid type with lazy()', async () => {
     const BadLazy = lazy(() => fakeImport(42));
 
@@ -798,7 +762,7 @@ describe('ReactLazy', () => {
     );
   });
 
-  it('throws with a useful error when wrapping fragment with lazy()', async () => {
+  it('throws with a useful error when wrapping Fragment with lazy()', async () => {
     const BadLazy = lazy(() => fakeImport(React.Fragment));
 
     const root = ReactTestRenderer.create(
@@ -820,6 +784,275 @@ describe('ReactLazy', () => {
     );
     await waitForThrow(
       'Element type is invalid. Received a promise that resolves to: Fragment. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  // @gate !fb
+  it('throws with a useful error when wrapping createPortal with lazy()', async () => {
+    const ReactDOM = require('react-dom');
+    const container = document.createElement('div');
+    const portal = ReactDOM.createPortal(<div />, container);
+    const BadLazy = lazy(() => fakeImport(portal));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(portal);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: Portal. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  it('throws with a useful error when wrapping Profiler with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.Profiler));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.Profiler);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: Profiler. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  it('throws with a useful error when wrapping StrictMode with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.StrictMode));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.StrictMode);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: StrictMode. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  it('throws with a useful error when wrapping Suspense with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.Suspense));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.Suspense);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: Suspense. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  it('renders a lazy context provider without value prop', async () => {
+    // Context providers work when wrapped in lazy()
+    const Context = React.createContext('default');
+    const LazyProvider = lazy(() => fakeImport(Context));
+
+    function ConsumerText() {
+      return <Text text={React.useContext(Context)} />;
+    }
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyProvider value="provided">
+          <ConsumerText />
+        </LazyProvider>
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await act(() => resolveFakeImport(Context));
+    assertLog(['provided']);
+    expect(root).toMatchRenderedOutput('provided');
+  });
+
+  it('throws with a useful error when wrapping Context.Consumer with lazy()', async () => {
+    const Context = React.createContext(null);
+    const BadLazy = lazy(() => fakeImport(Context.Consumer));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(Context.Consumer);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: Context.Consumer. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  // @gate enableSuspenseList
+  it('throws with a useful error when wrapping SuspenseList with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.unstable_SuspenseList));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.unstable_SuspenseList);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: SuspenseList. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  // @gate enableViewTransition
+  it('throws with a useful error when wrapping ViewTransition with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.ViewTransition));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.ViewTransition);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: ViewTransition. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  it('throws with a useful error when wrapping Activity with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.Activity));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.Activity);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: Activity. ' +
+        'Lazy element type must resolve to a class or function.',
+    );
+  });
+
+  // @gate enableTransitionTracing
+  it('throws with a useful error when wrapping TracingMarker with lazy()', async () => {
+    const BadLazy = lazy(() => fakeImport(React.unstable_TracingMarker));
+
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+
+    await resolveFakeImport(React.unstable_TracingMarker);
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <BadLazy />
+      </Suspense>,
+    );
+    await waitForThrow(
+      'Element type is invalid. Received a promise that resolves to: TracingMarker. ' +
         'Lazy element type must resolve to a class or function.',
     );
   });
@@ -855,11 +1088,10 @@ describe('ReactLazy', () => {
     );
   });
 
-  async function verifyResolvesProps(
-    Add,
-    shouldWarnAboutFunctionDefaultProps,
-    shouldWarnAboutMemoDefaultProps,
-  ) {
+  it('resolves props for function component without defaultProps', async () => {
+    function Add(props) {
+      return props.inner + props.outer;
+    }
     const LazyAdd = lazy(() => fakeImport(Add));
     const root = ReactTestRenderer.create(
       <Suspense fallback={<Text text="Loading..." />}>
@@ -876,19 +1108,6 @@ describe('ReactLazy', () => {
     // Mount
     await act(() => resolveFakeImport(Add));
 
-    if (shouldWarnAboutFunctionDefaultProps) {
-      assertConsoleErrorDev([
-        'Add: Support for defaultProps will be removed from function components in a future major release. Use JavaScript default parameters instead.\n' +
-          '    in Add (at **)\n' +
-          '    in Suspense (at **)',
-      ]);
-    } else if (shouldWarnAboutMemoDefaultProps) {
-      assertConsoleErrorDev([
-        'Add: Support for defaultProps will be removed from memo components in a future major release. Use JavaScript default parameters instead.\n' +
-          '    in Suspense (at **)',
-      ]);
-    }
-
     expect(root).toMatchRenderedOutput('22');
 
     // Update
@@ -899,25 +1118,6 @@ describe('ReactLazy', () => {
     );
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('0');
-  }
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('resolves props for function component with defaultProps', async () => {
-    function Add(props) {
-      expect(props.innerWithDefault).toBe(42);
-      return props.inner + props.outer;
-    }
-    Add.defaultProps = {
-      innerWithDefault: 42,
-    };
-    await verifyResolvesProps(Add, true);
-  });
-
-  it('resolves props for function component without defaultProps', async () => {
-    function Add(props) {
-      return props.inner + props.outer;
-    }
-    await verifyResolvesProps(Add);
   });
 
   it('resolves props for class component with defaultProps', async () => {
@@ -930,7 +1130,32 @@ describe('ReactLazy', () => {
     Add.defaultProps = {
       innerWithDefault: 42,
     };
-    await verifyResolvesProps(Add);
+    const LazyAdd = lazy(() => fakeImport(Add));
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner="2" outer="2" />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+    expect(root).not.toMatchRenderedOutput('22');
+
+    // Mount
+    await act(() => resolveFakeImport(Add));
+
+    expect(root).toMatchRenderedOutput('22');
+
+    // Update
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner={false} outer={false} />
+      </Suspense>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('0');
   });
 
   it('resolves props for class component without defaultProps', async () => {
@@ -939,85 +1164,10 @@ describe('ReactLazy', () => {
         return this.props.inner + this.props.outer;
       }
     }
-    await verifyResolvesProps(Add);
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('resolves props for forwardRef component with defaultProps', async () => {
-    const Add = React.forwardRef((props, ref) => {
-      expect(props.innerWithDefault).toBe(42);
-      return props.inner + props.outer;
-    });
-    Add.displayName = 'Add';
-    Add.defaultProps = {
-      innerWithDefault: 42,
-    };
-    await verifyResolvesProps(Add);
-  });
-
-  it('resolves props for forwardRef component without defaultProps', async () => {
-    const Add = React.forwardRef((props, ref) => {
-      return props.inner + props.outer;
-    });
-    Add.displayName = 'Add';
-    await verifyResolvesProps(Add);
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('resolves props for outer memo component with defaultProps', async () => {
-    let Add = props => {
-      expect(props.innerWithDefault).toBe(42);
-      return props.inner + props.outer;
-    };
-    Add = React.memo(Add);
-    Add.defaultProps = {
-      innerWithDefault: 42,
-    };
-    await verifyResolvesProps(Add, false, true);
-  });
-
-  it('resolves props for outer memo component without defaultProps', async () => {
-    let Add = props => {
-      return props.inner + props.outer;
-    };
-    Add = React.memo(Add);
-    await verifyResolvesProps(Add);
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('resolves props for inner memo component with defaultProps', async () => {
-    const Add = props => {
-      expect(props.innerWithDefault).toBe(42);
-      return props.inner + props.outer;
-    };
-    Add.displayName = 'Add';
-    Add.defaultProps = {
-      innerWithDefault: 42,
-    };
-    await verifyResolvesProps(React.memo(Add), true);
-  });
-
-  it('resolves props for inner memo component without defaultProps', async () => {
-    const Add = props => {
-      return props.inner + props.outer;
-    };
-    Add.displayName = 'Add';
-    await verifyResolvesProps(React.memo(Add));
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('uses outer resolved props on memo', async () => {
-    let T = props => {
-      return <Text text={props.text} />;
-    };
-    T.defaultProps = {
-      text: 'Inner default text',
-    };
-    T = React.memo(T);
-    const LazyText = lazy(() => fakeImport(T));
+    const LazyAdd = lazy(() => fakeImport(Add));
     const root = ReactTestRenderer.create(
       <Suspense fallback={<Text text="Loading..." />}>
-        <LazyText />
+        <LazyAdd inner="2" outer="2" />
       </Suspense>,
       {
         unstable_isConcurrent: true,
@@ -1025,27 +1175,121 @@ describe('ReactLazy', () => {
     );
 
     await waitForAll(['Loading...']);
-    expect(root).not.toMatchRenderedOutput('Inner default text');
+    expect(root).not.toMatchRenderedOutput('22');
 
     // Mount
-    await act(() => resolveFakeImport(T));
-    assertLog(['Inner default text']);
-    assertConsoleErrorDev([
-      'T: Support for defaultProps will be removed from function components in a future major release. ' +
-        'Use JavaScript default parameters instead.\n' +
-        '    in T (at **)\n' +
-        '    in Suspense (at **)',
-    ]);
-    expect(root).toMatchRenderedOutput('Inner default text');
+    await act(() => resolveFakeImport(Add));
+
+    expect(root).toMatchRenderedOutput('22');
 
     // Update
     root.update(
       <Suspense fallback={<Text text="Loading..." />}>
-        <LazyText text={null} />
+        <LazyAdd inner={false} outer={false} />
       </Suspense>,
     );
-    await waitForAll([null]);
-    expect(root).toMatchRenderedOutput(null);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('0');
+  });
+
+  it('resolves props for forwardRef component without defaultProps', async () => {
+    const Add = React.forwardRef((props, ref) => {
+      return props.inner + props.outer;
+    });
+    Add.displayName = 'Add';
+
+    const LazyAdd = lazy(() => fakeImport(Add));
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner="2" outer="2" />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+    expect(root).not.toMatchRenderedOutput('22');
+
+    // Mount
+    await act(() => resolveFakeImport(Add));
+
+    expect(root).toMatchRenderedOutput('22');
+
+    // Update
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner={false} outer={false} />
+      </Suspense>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('0');
+  });
+
+  it('resolves props for outer memo component without defaultProps', async () => {
+    let Add = props => {
+      return props.inner + props.outer;
+    };
+    Add = React.memo(Add);
+    const LazyAdd = lazy(() => fakeImport(Add));
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner="2" outer="2" />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+    expect(root).not.toMatchRenderedOutput('22');
+
+    // Mount
+    await act(() => resolveFakeImport(Add));
+
+    expect(root).toMatchRenderedOutput('22');
+
+    // Update
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner={false} outer={false} />
+      </Suspense>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('0');
+  });
+
+  it('resolves props for inner memo component without defaultProps', async () => {
+    const Add = props => {
+      return props.inner + props.outer;
+    };
+    Add.displayName = 'Add';
+    const LazyAdd = lazy(() => fakeImport(Add));
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner="2" outer="2" />
+      </Suspense>,
+      {
+        unstable_isConcurrent: true,
+      },
+    );
+
+    await waitForAll(['Loading...']);
+    expect(root).not.toMatchRenderedOutput('22');
+
+    // Mount
+    await act(() => resolveFakeImport(Add));
+
+    expect(root).toMatchRenderedOutput('22');
+
+    // Update
+    root.update(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <LazyAdd inner={false} outer={false} />
+      </Suspense>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('0');
   });
 
   it('includes lazy-loaded component in warning stack', async () => {
@@ -1074,11 +1318,7 @@ describe('ReactLazy', () => {
         '\n' +
         'Check the render method of `Foo`. ' +
         'See https://react.dev/link/warning-keys for more information.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in Foo (at **)'
-          : '    in Text (at **)\n' +
-            '    in Foo (at **)\n' +
-            '    in Suspense (at **)'),
+        '    in Foo (at **)',
     ]);
     expect(root).toMatchRenderedOutput(<div>AB</div>);
   });
@@ -1123,153 +1363,12 @@ describe('ReactLazy', () => {
     expect(ref.current).toBe(null);
 
     await act(() => resolveFakeImport(Foo));
-    assertLog(['Foo', ...(gate('enableSiblingPrerendering') ? ['Foo'] : [])]);
+    assertLog(['Foo']);
 
     await act(() => resolveFakeImport(ForwardRefBar));
     assertLog(['Foo', 'forwardRef', 'Bar']);
     expect(root).toMatchRenderedOutput('FooBar');
     expect(ref.current).not.toBe(null);
-  });
-
-  // Regression test for #14310
-  // @gate !disableDefaultPropsExceptForClasses
-  it('supports defaultProps defined on the memo() return value', async () => {
-    const Add = React.memo(props => {
-      return props.inner + props.outer;
-    });
-    Add.defaultProps = {
-      inner: 2,
-    };
-    const LazyAdd = lazy(() => fakeImport(Add));
-    const root = ReactTestRenderer.create(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={2} />
-      </Suspense>,
-      {
-        unstable_isConcurrent: true,
-      },
-    );
-    await waitForAll(['Loading...']);
-    expect(root).not.toMatchRenderedOutput('4');
-
-    // Mount
-    await act(() => resolveFakeImport(Add));
-    assertConsoleErrorDev([
-      'Unknown: Support for defaultProps will be removed from memo components in a future major release. ' +
-        'Use JavaScript default parameters instead.\n' +
-        '    in Suspense (at **)',
-    ]);
-    expect(root).toMatchRenderedOutput('4');
-
-    // Update (shallowly equal)
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={2} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('4');
-
-    // Update
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={3} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('5');
-
-    // Update (shallowly equal)
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={3} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('5');
-
-    // Update (explicit props)
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={1} inner={1} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('2');
-
-    // Update (explicit props, shallowly equal)
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={1} inner={1} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('2');
-
-    // Update
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={1} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('3');
-  });
-
-  // @gate !disableDefaultPropsExceptForClasses
-  it('merges defaultProps in the correct order', async () => {
-    let Add = React.memo(props => {
-      return props.inner + props.outer;
-    });
-    Add.defaultProps = {
-      inner: 100,
-    };
-    Add = React.memo(Add);
-    Add.defaultProps = {
-      inner: 2,
-      outer: 0,
-    };
-    const LazyAdd = lazy(() => fakeImport(Add));
-    const root = ReactTestRenderer.create(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={2} />
-      </Suspense>,
-      {
-        unstable_isConcurrent: true,
-      },
-    );
-    await waitForAll(['Loading...']);
-    expect(root).not.toMatchRenderedOutput('4');
-
-    // Mount
-    await act(() => resolveFakeImport(Add));
-    assertConsoleErrorDev([
-      'Memo: Support for defaultProps will be removed from memo components in a future major release. ' +
-        'Use JavaScript default parameters instead.\n' +
-        '    in Suspense (at **)',
-      'Unknown: Support for defaultProps will be removed from memo components in a future major release. ' +
-        'Use JavaScript default parameters instead.\n' +
-        '    in Suspense (at **)',
-    ]);
-    expect(root).toMatchRenderedOutput('4');
-
-    // Update
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd outer={3} />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('5');
-
-    // Update
-    root.update(
-      <Suspense fallback={<Text text="Loading..." />}>
-        <LazyAdd />
-      </Suspense>,
-    );
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('2');
   });
 
   it('should error with a component stack naming the resolved component', async () => {
@@ -1418,18 +1517,13 @@ describe('ReactLazy', () => {
     await waitForAll([
       'Init A',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['Init B'] : []),
+      // pre-warming
+      'Init B',
     ]);
     expect(root).not.toMatchRenderedOutput('AB');
 
     await act(() => resolveFakeImport(ChildA));
-    assertLog([
-      'A',
-
-      // When enableSiblingPrerendering is on, B was already initialized.
-      ...(gate('enableSiblingPrerendering') ? ['A'] : ['Init B']),
-    ]);
+    assertLog(['A']);
 
     await act(() => resolveFakeImport(ChildB));
     assertLog(['A', 'B', 'Did mount: A', 'Did mount: B']);
@@ -1522,149 +1616,98 @@ describe('ReactLazy', () => {
     expect(root).toMatchRenderedOutput('ba');
   });
 
-  describe('legacy mode', () => {
-    // @gate !disableLegacyMode
-    it('mount and reorder lazy elements (legacy mode)', async () => {
-      class Child extends React.Component {
-        componentDidMount() {
-          Scheduler.log('Did mount: ' + this.props.label);
-        }
-        componentDidUpdate() {
-          Scheduler.log('Did update: ' + this.props.label);
-        }
-        render() {
-          return <Text text={this.props.label} />;
-        }
+  it('mount and reorder lazy types in a transition', async () => {
+    class Child extends React.Component {
+      componentWillUnmount() {
+        Scheduler.log('Did unmount: ' + this.props.label);
       }
+      componentDidMount() {
+        Scheduler.log('Did mount: ' + this.props.label);
+      }
+      componentDidUpdate() {
+        Scheduler.log('Did update: ' + this.props.label);
+      }
+      render() {
+        return <Text text={this.props.label} />;
+      }
+    }
 
-      const ChildA = <Child key="A" label="A" />;
-      const lazyChildA = lazy(() => {
-        Scheduler.log('Init A');
-        return fakeImport(ChildA);
-      });
-      const ChildB = <Child key="B" label="B" />;
-      const lazyChildB = lazy(() => {
-        Scheduler.log('Init B');
-        return fakeImport(ChildB);
-      });
-      const ChildA2 = <Child key="A" label="a" />;
-      const lazyChildA2 = lazy(() => {
-        Scheduler.log('Init A2');
-        return fakeImport(ChildA2);
-      });
-      const ChildB2 = <Child key="B" label="b" />;
-      const lazyChildB2 = lazy(() => {
-        Scheduler.log('Init B2');
-        return fakeImport(ChildB2);
-      });
+    function ChildA({lowerCase}) {
+      return <Child label={lowerCase ? 'a' : 'A'} />;
+    }
 
-      function Parent({swap}) {
-        return (
+    function ChildB({lowerCase}) {
+      return <Child label={lowerCase ? 'b' : 'B'} />;
+    }
+
+    const LazyChildA = lazy(() => {
+      Scheduler.log('Init A');
+      return fakeImport(ChildA);
+    });
+    const LazyChildB = lazy(() => {
+      Scheduler.log('Init B');
+      return fakeImport(ChildB);
+    });
+    const LazyChildA2 = lazy(() => {
+      Scheduler.log('Init A2');
+      return fakeImport(ChildA);
+    });
+    const LazyChildB2 = lazy(() => {
+      Scheduler.log('Init B2');
+      return fakeImport(ChildB);
+    });
+
+    function Parent({swap}) {
+      return (
+        <Suspense fallback={<Text text="Outer..." />}>
           <Suspense fallback={<Text text="Loading..." />}>
-            {swap ? [lazyChildB2, lazyChildA2] : [lazyChildA, lazyChildB]}
+            {swap
+              ? [
+                  <LazyChildB2 key="B" lowerCase={true} />,
+                  <LazyChildA2 key="A" lowerCase={true} />,
+                ]
+              : [<LazyChildA key="A" />, <LazyChildB key="B" />]}
           </Suspense>
-        );
-      }
+        </Suspense>
+      );
+    }
 
-      const root = ReactTestRenderer.create(<Parent swap={false} />, {
-        unstable_isConcurrent: false,
-      });
-
-      assertLog(['Init A', 'Loading...']);
-      expect(root).not.toMatchRenderedOutput('AB');
-
-      await resolveFakeImport(ChildA);
-      // We need to flush to trigger the B to load.
-      await waitForAll(['Init B']);
-      await resolveFakeImport(ChildB);
-
-      await waitForAll(['A', 'B', 'Did mount: A', 'Did mount: B']);
-      expect(root).toMatchRenderedOutput('AB');
-
-      // Swap the position of A and B
-      root.update(<Parent swap={true} />);
-      assertLog(['Init B2', 'Loading...']);
-      await resolveFakeImport(ChildB2);
-      // We need to flush to trigger the second one to load.
-      await waitForAll(['Init A2']);
-      await resolveFakeImport(ChildA2);
-
-      await waitForAll(['b', 'a', 'Did update: b', 'Did update: a']);
-      expect(root).toMatchRenderedOutput('ba');
+    const root = ReactTestRenderer.create(<Parent swap={false} />, {
+      unstable_isConcurrent: true,
     });
 
-    // @gate !disableLegacyMode
-    it('mount and reorder lazy types (legacy mode)', async () => {
-      class Child extends React.Component {
-        componentDidMount() {
-          Scheduler.log('Did mount: ' + this.props.label);
-        }
-        componentDidUpdate() {
-          Scheduler.log('Did update: ' + this.props.label);
-        }
-        render() {
-          return <Text text={this.props.label} />;
-        }
-      }
+    await waitForAll([
+      'Init A',
+      'Loading...',
+      // pre-warming
+      'Init B',
+    ]);
+    expect(root).not.toMatchRenderedOutput('AB');
 
-      function ChildA({lowerCase}) {
-        return <Child label={lowerCase ? 'a' : 'A'} />;
-      }
-
-      function ChildB({lowerCase}) {
-        return <Child label={lowerCase ? 'b' : 'B'} />;
-      }
-
-      const LazyChildA = lazy(() => {
-        Scheduler.log('Init A');
-        return fakeImport(ChildA);
-      });
-      const LazyChildB = lazy(() => {
-        Scheduler.log('Init B');
-        return fakeImport(ChildB);
-      });
-      const LazyChildA2 = lazy(() => {
-        Scheduler.log('Init A2');
-        return fakeImport(ChildA);
-      });
-      const LazyChildB2 = lazy(() => {
-        Scheduler.log('Init B2');
-        return fakeImport(ChildB);
-      });
-
-      function Parent({swap}) {
-        return (
-          <Suspense fallback={<Text text="Outer..." />}>
-            <Suspense fallback={<Text text="Loading..." />}>
-              {swap
-                ? [
-                    <LazyChildB2 key="B" lowerCase={true} />,
-                    <LazyChildA2 key="A" lowerCase={true} />,
-                  ]
-                : [<LazyChildA key="A" />, <LazyChildB key="B" />]}
-            </Suspense>
-          </Suspense>
-        );
-      }
-
-      const root = ReactTestRenderer.create(<Parent swap={false} />, {
-        unstable_isConcurrent: false,
-      });
-
-      assertLog(['Init A', 'Init B', 'Loading...']);
-      expect(root).not.toMatchRenderedOutput('AB');
-
-      await resolveFakeImport(ChildA);
-      await resolveFakeImport(ChildB);
-
-      await waitForAll(['A', 'B', 'Did mount: A', 'Did mount: B']);
-      expect(root).toMatchRenderedOutput('AB');
-
-      // Swap the position of A and B
-      root.update(<Parent swap={true} />);
-      assertLog(['Init B2', 'Loading...']);
-      await waitForAll(['Init A2', 'b', 'a', 'Did update: b', 'Did update: a']);
-      expect(root).toMatchRenderedOutput('ba');
+    await act(() => {
+      resolveFakeImport(ChildA);
+      resolveFakeImport(ChildB);
     });
+    assertLog(['A', 'B', 'Did mount: A', 'Did mount: B']);
+    expect(root).toMatchRenderedOutput('AB');
+
+    // Swap the position of A and B in a transition, so the old children stay
+    // on screen while the new lazy wrappers load.
+    await act(() => {
+      React.startTransition(() => {
+        root.update(<Parent swap={true} />);
+      });
+    });
+    // Both wrappers resolve to the current types, so the fibers are reused
+    // and updated instead of remounted.
+    assertLog([
+      'Init B2',
+      'Init A2',
+      'b',
+      'a',
+      'Did update: b',
+      'Did update: a',
+    ]);
+    expect(root).toMatchRenderedOutput('ba');
   });
 });

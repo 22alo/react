@@ -44,6 +44,7 @@ export function describeFiber(
     ForwardRef,
     ClassComponent,
     ViewTransitionComponent,
+    ActivityComponent,
   } = workTagMap;
 
   switch (workInProgress.tag) {
@@ -60,6 +61,8 @@ export function describeFiber(
       return describeBuiltInComponentFrame('SuspenseList');
     case ViewTransitionComponent:
       return describeBuiltInComponentFrame('ViewTransition');
+    case ActivityComponent:
+      return describeBuiltInComponentFrame('Activity');
     case FunctionComponent:
     case IndeterminateComponent:
     case SimpleMemoComponent:
@@ -154,6 +157,7 @@ export function getOwnerStackByFiberInDev(
     SuspenseComponent,
     SuspenseListComponent,
     ViewTransitionComponent,
+    ActivityComponent,
   } = workTagMap;
   try {
     let info = '';
@@ -161,7 +165,7 @@ export function getOwnerStackByFiberInDev(
     if (workInProgress.tag === HostText) {
       // Text nodes never have an owner/stack because they're not created through JSX.
       // We use the parent since text nodes are always created through a host parent.
-      workInProgress = (workInProgress.return: any);
+      workInProgress = workInProgress.return as any;
     }
 
     // The owner stack of the current fiber will be where it was created, i.e. inside its owner.
@@ -184,15 +188,18 @@ export function getOwnerStackByFiberInDev(
       case ViewTransitionComponent:
         info += describeBuiltInComponentFrame('ViewTransition');
         break;
+      case ActivityComponent:
+        info += describeBuiltInComponentFrame('Activity');
+        break;
     }
 
     let owner: void | null | Fiber | ReactComponentInfo = workInProgress;
 
     while (owner) {
       if (typeof owner.tag === 'number') {
-        const fiber: Fiber = (owner: any);
+        const fiber: Fiber = owner as any;
         owner = fiber._debugOwner;
-        let debugStack = fiber._debugStack;
+        let debugStack: void | null | string | Error = fiber._debugStack;
         // If we don't actually print the stack if there is no owner of this JSX element.
         // In a real app it's typically not useful since the root app is always controlled
         // by the framework. These also tend to have noisy stacks because they're not rooted

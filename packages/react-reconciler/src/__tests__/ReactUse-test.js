@@ -81,6 +81,30 @@ describe('ReactUse', () => {
     });
   }
 
+  function normalizeCodeLocInfo(str) {
+    return (
+      str &&
+      str.replace(
+        /^ +(?:at|in) ([\S]+)([^\n]*)(\n?)/gm,
+        function (m, name, location, eol) {
+          if (location.indexOf(__filename) === -1) {
+            // ignore frames from library code
+            return '';
+          }
+          return (
+            '    in ' +
+            name +
+            (/:\d+:\d+/.test(m)
+              ? ' ' +
+                location.replace(__dirname, '~').replace(/:\d+:\d+/, ':*:*')
+              : '') +
+            eol
+          );
+        },
+      )
+    );
+  }
+
   function Text({text}) {
     Scheduler.log(text);
     return text;
@@ -196,8 +220,8 @@ describe('ReactUse', () => {
     assertLog([
       'Suspend!',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['Suspend!'] : []),
+      // pre-warming
+      'Suspend!',
     ]);
     expect(root).toMatchRenderedOutput('Loading...');
   });
@@ -257,9 +281,6 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. Creating ' +
         'promises inside a Client Component or hook is not yet ' +
         'supported, except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' + '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     assertLog(['ABC']);
@@ -430,20 +451,10 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. Creating ' +
         'promises inside a Client Component or hook is not yet ' +
         'supported, except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' +
-            '    in ErrorBoundary (at **)\n' +
-            '    in Suspense (at **)\n') +
         '    in App (at **)',
       'A component was suspended by an uncached promise. Creating ' +
         'promises inside a Client Component or hook is not yet ' +
         'supported, except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' +
-            '    in ErrorBoundary (at **)\n' +
-            '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     assertLog([
@@ -617,8 +628,7 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        '     in App (at **)\n' +
-        '     in Suspense (at **)',
+        '     in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('Async');
   });
@@ -667,8 +677,7 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        '     in App (at **)\n' +
-        '     in Suspense (at **)',
+        '     in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('Async');
   });
@@ -1138,10 +1147,9 @@ describe('ReactUse', () => {
     });
     assertLog([
       '(Loading A...)',
-
-      ...(gate('enableSiblingPrerendering')
-        ? ['(Loading C...)', '(Loading B...)']
-        : []),
+      // pre-warming
+      '(Loading C...)',
+      '(Loading B...)',
     ]);
     expect(root).toMatchRenderedOutput('(Loading A...)');
 
@@ -1216,8 +1224,7 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        '    in AsyncText (at **)\n' +
-        '    in Suspense (at **)',
+        '    in AsyncText (at **)',
     ]);
     expect(root).toMatchRenderedOutput('A(Loading B...)');
 
@@ -1243,9 +1250,7 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        '    in AsyncText (at **)\n' +
-        '    in Suspense (at **)\n' +
-        '    in Suspense (at **)',
+        '    in AsyncText (at **)',
     ]);
     expect(root).toMatchRenderedOutput('AB(Loading C...)');
 
@@ -1263,10 +1268,7 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        '    in AsyncText (at **)\n' +
-        '    in Suspense (at **)\n' +
-        '    in Suspense (at **)\n' +
-        '    in Suspense (at **)',
+        '    in AsyncText (at **)',
     ]);
     expect(root).toMatchRenderedOutput('ABC');
   });
@@ -1301,16 +1303,10 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' + '    in Suspense (at **)\n') +
         '    in App (at **)',
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' + '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('A1');
@@ -1343,7 +1339,8 @@ describe('ReactUse', () => {
     });
     assertLog(['Async text requested [Hi]']);
     assertConsoleErrorDev([
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<App> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
         '    in App (at **)',
@@ -1443,7 +1440,8 @@ describe('ReactUse', () => {
     });
     assertLog(['A', 'Mount: A']);
     assertConsoleErrorDev([
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<App> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
         '    in App (at **)',
@@ -1683,10 +1681,6 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in **/ReactUse-test.js:**:** (at **)\n' +
-            '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('Async');
@@ -1721,10 +1715,6 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in **/ReactUse-test.js:**:** (at **)\n' +
-            '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('Async');
@@ -1750,10 +1740,6 @@ describe('ReactUse', () => {
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in **/ReactUse-test.js:**:** (at **)\n' +
-            '    in Suspense (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput('Async!');
@@ -1808,36 +1794,17 @@ describe('ReactUse', () => {
     assertConsoleErrorDev([
       'ContextProvider uses the legacy childContextTypes API which will soon be removed. ' +
         'Use React.createContext() instead. (https://react.dev/link/legacy-context)\n' +
-        (gate('enableOwnerStacks') ? '' : '    in ContextProvider (at **)\n') +
         '    in App (at **)',
       'Async uses the legacy contextTypes API which will be removed soon. ' +
         'Use React.createContext() with React.useContext() instead. (https://react.dev/link/legacy-context)\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' +
-            '    in div (at **)\n' +
-            '    in Suspense (at **)\n' +
-            '    in ContextProvider (at **)\n') +
         '    in App (at **)',
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' +
-            '    in div (at **)\n' +
-            '    in Suspense (at **)\n' +
-            '    in ContextProvider (at **)\n') +
         '    in App (at **)',
       'A component was suspended by an uncached promise. ' +
         'Creating promises inside a Client Component or hook is not yet supported, ' +
         'except via a Suspense-compatible library or framework.\n' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '    in Async (at **)\n' +
-            '    in div (at **)\n' +
-            '    in Suspense (at **)\n' +
-            '    in ContextProvider (at **)\n') +
         '    in App (at **)',
     ]);
     expect(root).toMatchRenderedOutput(
@@ -1915,25 +1882,28 @@ describe('ReactUse', () => {
       );
     });
     assertConsoleErrorDev([
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<AsyncClientComponent> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
-        '    in AsyncClientComponent (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in ErrorBoundary (at **)'),
+        '    in AsyncClientComponent (at **)',
     ]);
     assertLog([
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
     ]);
     expect(root).toMatchRenderedOutput(
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
     );
@@ -1967,25 +1937,28 @@ describe('ReactUse', () => {
       );
     });
     assertConsoleErrorDev([
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<AsyncClientComponent> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
-        '    in AsyncClientComponent (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in ErrorBoundary (at **)'),
+        '    in AsyncClientComponent (at **)',
     ]);
     assertLog([
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
     ]);
     expect(root).toMatchRenderedOutput(
-      'async/await is not yet supported in Client Components, only Server ' +
-        'Components. This error is often caused by accidentally adding ' +
+      'An unknown Component is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
+        'This error is often caused by accidentally adding ' +
         "`'use client'` to a module that was originally written for " +
         'the server.',
     );
@@ -2012,7 +1985,8 @@ describe('ReactUse', () => {
         // decided to warn for _any_ async client component regardless of
         // whether the update is sync. But if we ever add back support for async
         // client components, we should add back the hook warning.
-        'async/await is not yet supported in Client Components, only Server Components. ' +
+        '<AsyncClientComponent> is an async Client Component. ' +
+          'Only Server Components can be async at the moment. ' +
           "This error is often caused by accidentally adding `'use client'` " +
           'to a module that was originally written for the server.\n' +
           '    in AsyncClientComponent (at **)',
@@ -2044,7 +2018,8 @@ describe('ReactUse', () => {
       // decided to warn for _any_ async client component regardless of
       // whether the update is sync. But if we ever add back support for async
       // client components, we should add back the hook warning.
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<AsyncClientComponent> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
         '    in AsyncClientComponent (at **)',
@@ -2079,7 +2054,8 @@ describe('ReactUse', () => {
       });
     });
     assertConsoleErrorDev([
-      'async/await is not yet supported in Client Components, only Server Components. ' +
+      '<App> is an async Client Component. ' +
+        'Only Server Components can be async at the moment. ' +
         "This error is often caused by accidentally adding `'use client'` " +
         'to a module that was originally written for the server.\n' +
         '    in App (at **)',
@@ -2098,16 +2074,12 @@ describe('ReactUse', () => {
     assertLog(['Async text requested [World]']);
 
     await act(() => resolveTextRequests('World'));
-    assertConsoleErrorDev(
-      gate('enableSiblingPrerendering')
-        ? [
-            'A component was suspended by an uncached promise. ' +
-              'Creating promises inside a Client Component or hook is not yet supported, ' +
-              'except via a Suspense-compatible library or framework.\n' +
-              '    in App (at **)',
-          ]
-        : [],
-    );
+    assertConsoleErrorDev([
+      'A component was suspended by an uncached promise. ' +
+        'Creating promises inside a Client Component or hook is not yet supported, ' +
+        'except via a Suspense-compatible library or framework.\n' +
+        '    in App (at **)',
+    ]);
 
     assertLog(['Hi', 'World']);
     expect(root).toMatchRenderedOutput('Hi World');
@@ -2154,17 +2126,13 @@ describe('ReactUse', () => {
     assertLog(['Async text requested [World]']);
 
     await act(() => resolveTextRequests('World'));
-    assertConsoleErrorDev(
-      gate('enableSiblingPrerendering')
-        ? [
-            'A component was suspended by an uncached promise. ' +
-              'Creating promises inside a Client Component or hook is not yet supported, ' +
-              'except via a Suspense-compatible library or framework.\n' +
-              '    in div (at **)\n' +
-              '    in App (at **)',
-          ]
-        : [],
-    );
+    assertConsoleErrorDev([
+      'A component was suspended by an uncached promise. ' +
+        'Creating promises inside a Client Component or hook is not yet supported, ' +
+        'except via a Suspense-compatible library or framework.\n' +
+        '    in div (at **)\n' +
+        '    in App (at **)',
+    ]);
 
     assertLog(['Hi', 'World']);
     expect(root).toMatchRenderedOutput(<div>Hi World</div>);
@@ -2245,4 +2213,138 @@ describe('ReactUse', () => {
       expect(root).toMatchRenderedOutput('Updated');
     },
   );
+
+  it('throws a descriptive error when a rejected promise without a reason property is passed to use()', async () => {
+    const badThenable = Promise.resolve();
+    // Simulate bad instrumentation: status is 'rejected' but the reason is not
+    // in the `reason` property as intended.
+    badThenable.status = 'rejected';
+    badThenable.error = new Error('Something went wrong');
+
+    function Child() {
+      return use(badThenable);
+    }
+
+    function App({
+      // Intentionally destrucutring a prop here so that our production error
+      // stack trick is triggered at the beginning of the function
+      prop,
+    }) {
+      return <Child />;
+    }
+
+    const uncaughtErrors = [];
+    const root = ReactNoop.createRoot({
+      onUncaughtError(error, errorInfo) {
+        uncaughtErrors.push({
+          callStack: normalizeCodeLocInfo(error.stack),
+          ownerStack: React.captureOwnerStack
+            ? normalizeCodeLocInfo(React.captureOwnerStack())
+            : null,
+          componentStack: normalizeCodeLocInfo(errorInfo.componentStack),
+        });
+      },
+    });
+
+    await act(() => {
+      root.render(<App />);
+    });
+
+    expect(uncaughtErrors).toEqual([
+      {
+        callStack:
+          'Error: A rejected Promise was passed to React without a `reason` property. ' +
+          'React threw a generic error from where the Promise was used to assist in identifying the problematic Promise. ' +
+          "Make sure that instrumented Promises correctly set the `reason` property when setting `status` to `'rejected'`." +
+          '\n    in Child  (~/ReactUse-test.js:*:*)' +
+          '\n    in Object.<anonymous>  (~/ReactUse-test.js:*:*)',
+        componentStack:
+          '\n    in Child  (~/ReactUse-test.js:*:*)' +
+          '\n    in App  (~/ReactUse-test.js:*:*)',
+        ownerStack: __DEV__ ? '\n    in App  (~/ReactUse-test.js:*:*)' : null,
+      },
+    ]);
+  });
+
+  it('throws a descriptive error when a rejected promise without a reason property is used as a child', async () => {
+    const badThenable = Promise.resolve();
+    // Simulate bad instrumentation: status is 'rejected' but the reason is not
+    // in the `reason` property as intended.
+    badThenable.status = 'rejected';
+    badThenable.error = new Error('Something went wrong');
+
+    function Child() {
+      return <div>{badThenable}</div>;
+    }
+
+    function App({
+      // Intentionally destrucutring a prop here so that our production error
+      // stack trick is triggered at the beginning of the function
+      prop,
+    }) {
+      return <Child />;
+    }
+
+    const uncaughtErrors = [];
+    const root = ReactNoop.createRoot({
+      onUncaughtError(error, errorInfo) {
+        uncaughtErrors.push({
+          callStack: normalizeCodeLocInfo(error.stack),
+          ownerStack: React.captureOwnerStack
+            ? normalizeCodeLocInfo(React.captureOwnerStack())
+            : null,
+          componentStack: normalizeCodeLocInfo(errorInfo.componentStack),
+        });
+      },
+    });
+
+    await act(() => {
+      root.render(<App />);
+    });
+
+    expect(uncaughtErrors).toEqual([
+      {
+        callStack:
+          'Error: A rejected Promise was passed to React without a `reason` property. ' +
+          'React threw a generic error from where the Promise was used to assist in identifying the problematic Promise. ' +
+          "Make sure that instrumented Promises correctly set the `reason` property when setting `status` to `'rejected'`." +
+          '\n    in Object.<anonymous>  (~/ReactUse-test.js:*:*)',
+        componentStack: '\n    in App  (~/ReactUse-test.js:*:*)',
+        ownerStack: __DEV__
+          ? // TODO: Should start in Child since that's the owner.
+            '\n    in App  (~/ReactUse-test.js:*:*)'
+          : null,
+      },
+    ]);
+  });
+
+  it('does not crash when a frozen, userspace-instrumented thenable is passed to use()', async () => {
+    // A userspace implementation can pre-instrument a thenable with a status
+    // before passing it to `use`. Freezing such a thenable (e.g. an immutable
+    // cache that shares its entries) must not crash React's DEV-only debug
+    // info instrumentation, which attaches a `_debugInfo` expando.
+    const frozenThenable = Promise.resolve('Hi');
+    frozenThenable.status = 'fulfilled';
+    frozenThenable.value = 'Hi';
+    Object.freeze(frozenThenable);
+
+    function Child() {
+      return <Text text={use(frozenThenable)} />;
+    }
+
+    function App() {
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          <Child />
+        </Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Hi']);
+    expect(root).toMatchRenderedOutput('Hi');
+  });
 });

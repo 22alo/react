@@ -283,14 +283,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback create passive',
         'Text:Outside create passive',
         'App create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Inside:Before render',
-              'Suspend:Async',
-              'ClassText:Inside:After render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Inside:Before render',
+        'Suspend:Async',
+        'ClassText:Inside:After render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -344,273 +340,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('should not change behavior in sync', async () => {
-      class ClassText extends React.Component {
-        componentDidMount() {
-          const {text} = this.props;
-          Scheduler.log(`ClassText:${text} componentDidMount`);
-        }
-        componentDidUpdate() {
-          const {text} = this.props;
-          Scheduler.log(`ClassText:${text} componentDidUpdate`);
-        }
-        componentWillUnmount() {
-          const {text} = this.props;
-          Scheduler.log(`ClassText:${text} componentWillUnmount`);
-        }
-        render() {
-          const {children, text} = this.props;
-          Scheduler.log(`ClassText:${text} render`);
-          return <span prop={text}>{children}</span>;
-        }
-      }
-
-      function App({children = null}) {
-        Scheduler.log('App render');
-        React.useLayoutEffect(() => {
-          Scheduler.log('App create layout');
-          return () => {
-            Scheduler.log('App destroy layout');
-          };
-        }, []);
-        React.useEffect(() => {
-          Scheduler.log('App create passive');
-          return () => {
-            Scheduler.log('App destroy passive');
-          };
-        }, []);
-        return (
-          <>
-            <Suspense fallback={<Text text="Fallback" />}>
-              <Text text="Inside:Before" />
-              {children}
-              <ClassText text="Inside:After" />
-            </Suspense>
-            <Text text="Outside" />
-          </>
-        );
-      }
-
-      // Mount and suspend.
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(
-          <App>
-            <AsyncText text="Async" />
-          </App>,
-        );
-      });
-      assertLog([
-        'App render',
-        'Text:Inside:Before render',
-        'Suspend:Async',
-        'ClassText:Inside:After render',
-        'Text:Fallback render',
-        'Text:Outside render',
-        'Text:Inside:Before create insertion',
-        'Text:Fallback create insertion',
-        'Text:Outside create insertion',
-        'Text:Inside:Before create layout',
-        'ClassText:Inside:After componentDidMount',
-        'Text:Fallback create layout',
-        'Text:Outside create layout',
-        'App create layout',
-        'Text:Inside:Before create passive',
-        'Text:Fallback create passive',
-        'Text:Outside create passive',
-        'App create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" hidden={true} />
-          <span prop="Inside:After" hidden={true} />
-          <span prop="Fallback" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      // Resolving the suspended resource should
-      await act(async () => {
-        await resolveText('Async');
-      });
-      assertLog([
-        'AsyncText:Async render',
-        'Text:Fallback destroy insertion',
-        'Text:Fallback destroy layout',
-        'AsyncText:Async create layout',
-        'Text:Fallback destroy passive',
-        'AsyncText:Async create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" />
-          <span prop="Async" />
-          <span prop="Inside:After" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(null);
-      });
-      assertLog([
-        'App destroy layout',
-        'Text:Inside:Before destroy insertion',
-        'Text:Inside:Before destroy layout',
-        'AsyncText:Async destroy layout',
-        'ClassText:Inside:After componentWillUnmount',
-        'Text:Outside destroy insertion',
-        'Text:Outside destroy layout',
-        'App destroy passive',
-        'Text:Inside:Before destroy passive',
-        'AsyncText:Async destroy passive',
-        'Text:Outside destroy passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
   });
 
   describe('effects within a tree that re-suspends in an update', () => {
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('should not be destroyed or recreated in legacy roots', async () => {
-      function App({children = null}) {
-        Scheduler.log('App render');
-        React.useLayoutEffect(() => {
-          Scheduler.log('App create layout');
-          return () => {
-            Scheduler.log('App destroy layout');
-          };
-        }, []);
-        React.useEffect(() => {
-          Scheduler.log('App create passive');
-          return () => {
-            Scheduler.log('App destroy passive');
-          };
-        }, []);
-        return (
-          <>
-            <Suspense fallback={<Text text="Fallback" />}>
-              <Text text="Inside:Before" />
-              {children}
-              <Text text="Inside:After" />
-            </Suspense>
-            <Text text="Outside" />
-          </>
-        );
-      }
-
-      // Mount
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(<App />);
-      });
-      assertLog([
-        'App render',
-        'Text:Inside:Before render',
-        'Text:Inside:After render',
-        'Text:Outside render',
-        'Text:Inside:Before create insertion',
-        'Text:Inside:After create insertion',
-        'Text:Outside create insertion',
-        'Text:Inside:Before create layout',
-        'Text:Inside:After create layout',
-        'Text:Outside create layout',
-        'App create layout',
-        'Text:Inside:Before create passive',
-        'Text:Inside:After create passive',
-        'Text:Outside create passive',
-        'App create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" />
-          <span prop="Inside:After" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      // Schedule an update that causes React to suspend.
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(
-          <App>
-            <AsyncText text="Async" />
-          </App>,
-        );
-      });
-      assertLog([
-        'App render',
-        'Text:Inside:Before render',
-        'Suspend:Async',
-        'Text:Inside:After render',
-        'Text:Fallback render',
-        'Text:Outside render',
-        'Text:Fallback create insertion',
-        'Text:Fallback create layout',
-        'Text:Fallback create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" hidden={true} />
-          <span prop="Inside:After" hidden={true} />
-          <span prop="Fallback" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      await advanceTimers(1000);
-
-      // Noop since sync root has already committed
-      assertLog([]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" hidden={true} />
-          <span prop="Inside:After" hidden={true} />
-          <span prop="Fallback" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      // Resolving the suspended resource should re-create inner layout effects.
-      await act(async () => {
-        await resolveText('Async');
-      });
-      assertLog([
-        'AsyncText:Async render',
-        'Text:Fallback destroy insertion',
-        'Text:Fallback destroy layout',
-        'AsyncText:Async create layout',
-        'Text:Fallback destroy passive',
-        'AsyncText:Async create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Inside:Before" />
-          <span prop="Async" />
-          <span prop="Inside:After" />
-          <span prop="Outside" />
-        </>,
-      );
-
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(null);
-      });
-      assertLog([
-        'App destroy layout',
-        'Text:Inside:Before destroy insertion',
-        'Text:Inside:Before destroy layout',
-        'AsyncText:Async destroy layout',
-        'Text:Inside:After destroy insertion',
-        'Text:Inside:After destroy layout',
-        'Text:Outside destroy insertion',
-        'Text:Outside destroy layout',
-        'App destroy passive',
-        'Text:Inside:Before destroy passive',
-        'AsyncText:Async destroy passive',
-        'Text:Inside:After destroy passive',
-        'Text:Outside destroy passive',
-      ]);
-    });
-
     // @gate enableLegacyCache
     it('should be destroyed and recreated for function components', async () => {
       function App({children = null}) {
@@ -687,14 +419,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
         ]);
         await waitForAll([
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? [
-                'Text:Inside:Before render',
-                'Suspend:Async',
-                'Text:Inside:After render',
-              ]
-            : []),
+          // pre-warming
+          'Text:Inside:Before render',
+          'Suspend:Async',
+          'Text:Inside:After render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -850,13 +578,12 @@ describe('ReactSuspenseEffectsSemantics', () => {
           </>,
         );
       });
-      if (gate('enableSiblingPrerendering')) {
-        assertLog([
-          'ClassText:Inside:Before render',
-          'Suspend:Async',
-          'ClassText:Inside:After render',
-        ]);
-      }
+      // pre-warming
+      assertLog([
+        'ClassText:Inside:Before render',
+        'Suspend:Async',
+        'ClassText:Inside:After render',
+      ]);
 
       // Resolving the suspended resource should re-create inner layout effects.
       await act(async () => {
@@ -961,10 +688,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
         ]);
         await waitForAll([
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspend:Async', 'Text:Outer render', 'Text:Inner render']
-            : []),
+          // pre-warming
+          'Suspend:Async',
+          'Text:Outer render',
+          'Text:Inner render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -1088,10 +815,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         ]);
         await waitForAll([
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspend:Async', 'Text:Outer render']
-            : []),
+          // pre-warming
+          'Suspend:Async',
+          'Text:Outer render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -1195,10 +921,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:InnerFallback create insertion',
         'Text:InnerFallback create layout',
         'Text:InnerFallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? ['Text:Inner render', 'Suspend:InnerAsync_1']
-          : []),
+        // pre-warming
+        'Text:Inner render',
+        'Suspend:InnerAsync_1',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1228,16 +953,12 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:OuterFallback create insertion',
         'Text:OuterFallback create layout',
         'Text:OuterFallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Outer render',
-              'Suspend:OuterAsync_1',
-              'Text:Inner render',
-              'Suspend:InnerAsync_1',
-              'Text:InnerFallback render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Outer render',
+        'Suspend:OuterAsync_1',
+        'Text:Inner render',
+        'Suspend:InnerAsync_1',
+        'Text:InnerFallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1255,15 +976,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
       assertLog([
         'Text:Outer render',
         'Suspend:OuterAsync_1',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Outer render',
-              'Suspend:OuterAsync_1',
-              'Text:Inner render',
-              'AsyncText:InnerAsync_1 render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Outer render',
+        'Suspend:OuterAsync_1',
+        'Text:Inner render',
+        'AsyncText:InnerAsync_1 render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1288,16 +1005,12 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Outer render',
         'Suspend:OuterAsync_1',
         'Text:OuterFallback render',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Outer render',
-              'Suspend:OuterAsync_1',
-              'Text:Inner render',
-              'Suspend:InnerAsync_2',
-              'Text:InnerFallback render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Outer render',
+        'Suspend:OuterAsync_1',
+        'Text:Inner render',
+        'Suspend:InnerAsync_2',
+        'Text:InnerFallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1325,10 +1038,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:InnerFallback create layout',
         'Text:OuterFallback destroy passive',
         'AsyncText:OuterAsync_1 create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? ['Text:Inner render', 'Suspend:InnerAsync_2']
-          : []),
+        // pre-warming
+        'Text:Inner render',
+        'Suspend:InnerAsync_2',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1382,15 +1094,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:OuterFallback create insertion',
         'Text:OuterFallback create layout',
         'Text:OuterFallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Outer render',
-              'Suspend:OuterAsync_2',
-              'Text:Inner render',
-              'AsyncText:InnerAsync_2 render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Outer render',
+        'Suspend:OuterAsync_2',
+        'Text:Inner render',
+        'AsyncText:InnerAsync_2 render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1425,6 +1133,105 @@ describe('ReactSuspenseEffectsSemantics', () => {
           <span prop="OuterAsync_2" />
           <span prop="Inner" />
           <span prop="InnerAsync_2" />
+        </>,
+      );
+    });
+
+    // @gate enableLegacyCache
+    it('should wait to reveal an inner child when inner one reveals first', async () => {
+      function App({outerChildren, innerChildren}) {
+        return (
+          <Suspense fallback={<Text text="OuterFallback" />} name="Outer">
+            <Suspense fallback={<Text text="InnerFallback" />} name="Inner">
+              <div>{innerChildren}</div>
+            </Suspense>
+            {outerChildren}
+          </Suspense>
+        );
+      }
+
+      // Mount
+      await act(() => {
+        ReactNoop.render(<App />);
+      });
+      assertLog([]);
+      expect(ReactNoop).toMatchRenderedOutput(<div />);
+
+      // Resuspend inner boundary
+      await act(() => {
+        ReactNoop.render(
+          <App
+            outerChildren={null}
+            innerChildren={<AsyncText text="InnerAsync" />}
+          />,
+        );
+      });
+      assertLog([
+        'Suspend:InnerAsync',
+        'Text:InnerFallback render',
+        'Text:InnerFallback create insertion',
+        'Text:InnerFallback create layout',
+        'Text:InnerFallback create passive',
+        'Suspend:InnerAsync',
+      ]);
+      expect(ReactNoop).toMatchRenderedOutput(
+        <>
+          <div hidden={true} />
+          <span prop="InnerFallback" />
+        </>,
+      );
+
+      // Resuspend both boundaries
+      await act(() => {
+        ReactNoop.render(
+          <App
+            outerChildren={<AsyncText text="OuterAsync" />}
+            innerChildren={<AsyncText text="InnerAsync" />}
+          />,
+        );
+      });
+      assertLog([
+        'Suspend:InnerAsync',
+        'Text:InnerFallback render',
+        'Suspend:OuterAsync',
+        'Text:OuterFallback render',
+        'Text:InnerFallback destroy layout',
+        'Text:OuterFallback create insertion',
+        'Text:OuterFallback create layout',
+        'Text:OuterFallback create passive',
+        'Suspend:InnerAsync',
+        'Text:InnerFallback render',
+        'Suspend:OuterAsync',
+      ]);
+      expect(ReactNoop).toMatchRenderedOutput(
+        <>
+          <div hidden={true} />
+          <span prop="InnerFallback" hidden={true} />
+          <span prop="OuterFallback" />
+        </>,
+      );
+
+      // Unsuspend the inner Suspense subtree only
+      // Interestingly, this never commits because the tree is left suspended.
+      // If it did commit, it would potentially cause the div to incorrectly reappear.
+      await act(() => {
+        ReactNoop.render(
+          <App
+            outerChildren={<AsyncText text="OuterAsync" />}
+            innerChildren={null}
+          />,
+        );
+      });
+      assertLog([
+        'Suspend:OuterAsync',
+        'Text:OuterFallback render',
+        'Suspend:OuterAsync',
+      ]);
+      expect(ReactNoop).toMatchRenderedOutput(
+        <>
+          <div hidden={true} />
+          <span prop="InnerFallback" hidden={true} />
+          <span prop="OuterFallback" />
         </>,
       );
     });
@@ -1480,10 +1287,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:InnerFallback create insertion',
         'Text:InnerFallback create layout',
         'Text:InnerFallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? ['Text:Inner render', 'Suspend:InnerAsync_1']
-          : []),
+        // pre-warming
+        'Text:Inner render',
+        'Suspend:InnerAsync_1',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1512,16 +1318,12 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:OuterFallback create insertion',
         'Text:OuterFallback create layout',
         'Text:OuterFallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Outer render',
-              'Suspend:OuterAsync_1',
-              'Text:Inner render',
-              'Suspend:InnerAsync_1',
-              'Text:InnerFallback render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Outer render',
+        'Suspend:OuterAsync_1',
+        'Text:Inner render',
+        'Suspend:InnerAsync_1',
+        'Text:InnerFallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1544,9 +1346,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'AsyncText:InnerAsync_1 render',
         'Text:OuterFallback destroy insertion',
         'Text:OuterFallback destroy layout',
-        ...(gate(flags => flags.enableHiddenSubtreeInsertionEffectCleanup)
-          ? ['Text:InnerFallback destroy insertion']
-          : []),
+        'Text:InnerFallback destroy insertion',
         'Text:Outer create layout',
         'AsyncText:OuterAsync_1 create layout',
         'Text:Inner create layout',
@@ -1630,10 +1430,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         await waitForAll([
           'Text:Fallback:Inside create passive',
           'Text:Fallback:Outside create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Text:Inside render', 'Suspend:OutsideAsync']
-            : []),
+          // pre-warming
+          'Text:Inside render',
+          'Suspend:OutsideAsync',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -1667,15 +1466,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         ]);
         await waitForAll([
           'Text:Fallback:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? [
-                'Text:Inside render',
-                'Suspend:OutsideAsync',
-                'Text:Fallback:Inside render',
-                'Suspend:FallbackAsync',
-              ]
-            : []),
+          // pre-warming
+          'Text:Inside render',
+          'Suspend:OutsideAsync',
+          'Text:Fallback:Inside render',
+          'Suspend:FallbackAsync',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -1696,9 +1491,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       assertLog([
         'Text:Inside render',
         'AsyncText:OutsideAsync render',
-        ...(gate(flags => flags.enableHiddenSubtreeInsertionEffectCleanup)
-          ? ['Text:Fallback:Inside destroy insertion']
-          : []),
+        'Text:Fallback:Inside destroy insertion',
         'Text:Fallback:Fallback destroy insertion',
         'Text:Fallback:Fallback destroy layout',
         'Text:Fallback:Outside destroy insertion',
@@ -1787,15 +1580,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback:Outside create layout',
         'Text:Fallback:Fallback create passive',
         'Text:Fallback:Outside create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Inside render',
-              'Suspend:OutsideAsync',
-              'Text:Fallback:Inside render',
-              'Suspend:FallbackAsync',
-            ]
-          : []),
+        // pre-warming
+        'Text:Inside render',
+        'Suspend:OutsideAsync',
+        'Text:Fallback:Inside render',
+        'Suspend:FallbackAsync',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -1915,8 +1704,8 @@ describe('ReactSuspenseEffectsSemantics', () => {
         ]);
         await waitForAll([
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering') ? ['Suspend:Suspend'] : []),
+          // pre-warming
+          'Suspend:Suspend',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -2038,10 +1827,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
           'Text:Fallback create insertion',
           'Text:Fallback create layout',
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspend:Async', 'ThrowsInDidMount render', 'Text:Inside render']
-            : []),
+          // pre-warming
+          'Suspend:Async',
+          'ThrowsInDidMount render',
+          'Text:Inside render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -2191,9 +1980,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
 
           // Destroy layout and passive effects in the errored tree.
           'App destroy layout',
-          ...(gate(flags => flags.enableHiddenSubtreeInsertionEffectCleanup)
-            ? ['Text:Inside destroy insertion']
-            : []),
+          'Text:Inside destroy insertion',
           'Text:Fallback destroy insertion',
           'Text:Fallback destroy layout',
           'Text:Outside destroy insertion',
@@ -2301,14 +2088,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
           'Text:Fallback create insertion',
           'Text:Fallback create layout',
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? [
-                'Suspend:Async',
-                'ThrowsInLayoutEffect render',
-                'Text:Inside render',
-              ]
-            : []),
+          // pre-warming
+          'Suspend:Async',
+          'ThrowsInLayoutEffect render',
+          'Text:Inside render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>
@@ -2458,9 +2241,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
 
           // Destroy layout and passive effects in the errored tree.
           'App destroy layout',
-          ...(gate(flags => flags.enableHiddenSubtreeInsertionEffectCleanup)
-            ? ['Text:Inside destroy insertion']
-            : []),
+          'Text:Inside destroy insertion',
           'Text:Fallback destroy insertion',
           'Text:Fallback destroy layout',
           'Text:Outside destroy insertion',
@@ -2555,14 +2336,13 @@ describe('ReactSuspenseEffectsSemantics', () => {
         );
       });
 
-      if (gate('enableSiblingPrerendering')) {
-        assertLog([
-          'Text:Function render',
-          'Suspend:Async_1',
-          'Suspend:Async_2',
-          'ClassText:Class render',
-        ]);
-      }
+      // pre-warming
+      assertLog([
+        'Text:Function render',
+        'Suspend:Async_1',
+        'Suspend:Async_2',
+        'ClassText:Class render',
+      ]);
 
       // Resolving the suspended resource should re-create inner layout effects.
       await act(async () => {
@@ -2572,15 +2352,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Function render',
         'AsyncText:Async_1 render',
         'Suspend:Async_2',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Function render',
-              'AsyncText:Async_1 render',
-              'Suspend:Async_2',
-              'ClassText:Class render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Function render',
+        'AsyncText:Async_1 render',
+        'Suspend:Async_2',
+        'ClassText:Class render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -2715,14 +2491,14 @@ describe('ReactSuspenseEffectsSemantics', () => {
           </>,
         );
       });
-      if (gate('enableSiblingPrerendering')) {
-        assertLog([
-          'Text:Function render',
-          'Suspender "A" render',
-          'Suspend:A',
-          'ClassText:Class render',
-        ]);
-      }
+
+      // pre-warming
+      assertLog([
+        'Text:Function render',
+        'Suspender "A" render',
+        'Suspend:A',
+        'ClassText:Class render',
+      ]);
 
       // Resolving the suspended resource should re-create inner layout effects.
       textToRead = 'B';
@@ -2733,15 +2509,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Function render',
         'Suspender "B" render',
         'Suspend:B',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Text:Function render',
-              'Suspender "B" render',
-              'Suspend:B',
-              'ClassText:Class render',
-            ]
-          : []),
+        // pre-warming
+        'Text:Function render',
+        'Suspender "B" render',
+        'Suspend:B',
+        'ClassText:Class render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -2842,92 +2614,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       return null;
     }
 
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('should not be cleared within legacy roots', async () => {
-      class ClassComponent extends React.Component {
-        render() {
-          Scheduler.log(`ClassComponent:${this.props.prop} render`);
-          return this.props.children;
-        }
-      }
-
-      function App({children}) {
-        Scheduler.log(`App render`);
-        return (
-          <Suspense fallback={<Text text="Fallback" />}>
-            {children}
-            <RefCheckerOuter Component={ClassComponent} />
-          </Suspense>
-        );
-      }
-
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(<App />);
-      });
-      assertLog([
-        'App render',
-        'RefCheckerOuter render',
-        'ClassComponent:refObject render',
-        'RefCheckerInner:refObject render',
-        'ClassComponent:refCallback render',
-        'RefCheckerInner:refCallback render',
-        'RefCheckerInner:refObject create layout ref? false',
-        'RefCheckerInner:refCallback create layout ref? false',
-        'RefCheckerOuter refCallback value? true',
-        'RefCheckerOuter create layout refObject? true refCallback? true',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-
-      // Suspend the inner Suspense subtree (only inner effects should be destroyed)
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(
-          <App children={<AsyncText text="Async" />} />,
-        );
-      });
-      await advanceTimers(1000);
-      assertLog([
-        'App render',
-        'Suspend:Async',
-        'RefCheckerOuter render',
-        'ClassComponent:refObject render',
-        'RefCheckerInner:refObject render',
-        'ClassComponent:refCallback render',
-        'RefCheckerInner:refCallback render',
-        'Text:Fallback render',
-        'Text:Fallback create insertion',
-        'Text:Fallback create layout',
-        'Text:Fallback create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Fallback" />);
-
-      // Resolving the suspended resource should re-create inner layout effects.
-      await act(async () => {
-        await resolveText('Async');
-      });
-      assertLog([
-        'AsyncText:Async render',
-        'Text:Fallback destroy insertion',
-        'Text:Fallback destroy layout',
-        'AsyncText:Async create layout',
-        'Text:Fallback destroy passive',
-        'AsyncText:Async create passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Async" />);
-
-      await act(() => {
-        ReactNoop.renderLegacySyncRoot(null);
-      });
-      assertLog([
-        'AsyncText:Async destroy layout',
-        'RefCheckerOuter destroy layout refObject? true refCallback? true',
-        'RefCheckerInner:refObject destroy layout ref? false',
-        'RefCheckerOuter refCallback value? false',
-        'RefCheckerInner:refCallback destroy layout ref? false',
-        'AsyncText:Async destroy passive',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(null);
-    });
-
     // @gate enableLegacyCache
     it('should be cleared and reset for host components', async () => {
       function App({children}) {
@@ -2977,15 +2663,11 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback create insertion',
         'Text:Fallback create layout',
         'Text:Fallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Suspend:Async',
-              'RefCheckerOuter render',
-              'RefCheckerInner:refObject render',
-              'RefCheckerInner:refCallback render',
-            ]
-          : []),
+        // pre-warming
+        'Suspend:Async',
+        'RefCheckerOuter render',
+        'RefCheckerInner:refObject render',
+        'RefCheckerInner:refCallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
         <>
@@ -3089,17 +2771,13 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback create insertion',
         'Text:Fallback create layout',
         'Text:Fallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Suspend:Async',
-              'RefCheckerOuter render',
-              'ClassComponent:refObject render',
-              'RefCheckerInner:refObject render',
-              'ClassComponent:refCallback render',
-              'RefCheckerInner:refCallback render',
-            ]
-          : []),
+        // pre-warming
+        'Suspend:Async',
+        'RefCheckerOuter render',
+        'ClassComponent:refObject render',
+        'RefCheckerInner:refObject render',
+        'ClassComponent:refCallback render',
+        'RefCheckerInner:refCallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Fallback" />);
 
@@ -3199,17 +2877,13 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback create insertion',
         'Text:Fallback create layout',
         'Text:Fallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? [
-              'Suspend:Async',
-              'RefCheckerOuter render',
-              'FunctionComponent render',
-              'RefCheckerInner:refObject render',
-              'FunctionComponent render',
-              'RefCheckerInner:refCallback render',
-            ]
-          : []),
+        // pre-warming
+        'Suspend:Async',
+        'RefCheckerOuter render',
+        'FunctionComponent render',
+        'RefCheckerInner:refObject render',
+        'FunctionComponent render',
+        'RefCheckerInner:refCallback render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Fallback" />);
 
@@ -3311,10 +2985,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Fallback create insertion',
         'Text:Fallback create layout',
         'Text:Fallback create passive',
-
-        ...(gate('enableSiblingPrerendering')
-          ? ['Suspend:Async', 'RefChecker render']
-          : []),
+        // pre-warming
+        'Suspend:Async',
+        'RefChecker render',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Fallback" />);
 
@@ -3433,14 +3106,10 @@ describe('ReactSuspenseEffectsSemantics', () => {
           'Text:Fallback create insertion',
           'Text:Fallback create layout',
           'Text:Fallback create passive',
-
-          ...(gate('enableSiblingPrerendering')
-            ? [
-                'Suspend:Async',
-                'ThrowsInRefCallback render',
-                'Text:Inside render',
-              ]
-            : []),
+          // pre-warming
+          'Suspend:Async',
+          'ThrowsInRefCallback render',
+          'Text:Inside render',
         ]);
         expect(ReactNoop).toMatchRenderedOutput(
           <>

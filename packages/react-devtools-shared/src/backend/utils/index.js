@@ -12,7 +12,6 @@ import {compareVersions} from 'compare-versions';
 import {dehydrate} from 'react-devtools-shared/src/hydration';
 import isArray from 'shared/isArray';
 
-import type {Source} from 'react-devtools-shared/src/shared/types';
 import type {DehydratedData} from 'react-devtools-shared/src/frontend/types';
 
 export {default as formatWithStyles} from './formatWithStyles';
@@ -62,7 +61,7 @@ export function copyWithDelete(
   const updated = isArray(obj) ? obj.slice() : {...obj};
   if (index + 1 === path.length) {
     if (isArray(updated)) {
-      updated.splice(((key: any): number), 1);
+      updated.splice(key as any as number, 1);
     } else {
       delete updated[key];
     }
@@ -88,7 +87,7 @@ export function copyWithRename(
     // $FlowFixMe[incompatible-use] number or string is fine here
     updated[newKey] = updated[oldKey];
     if (isArray(updated)) {
-      updated.splice(((oldKey: any): number), 1);
+      updated.splice(oldKey as any as number, 1);
     } else {
       delete updated[oldKey];
     }
@@ -194,10 +193,16 @@ export function formatConsoleArgumentsToSingleString(
   // If the first argument is a string, check for substitutions.
   if (typeof maybeMessage === 'string') {
     if (args.length) {
-      const REGEXP = /(%?)(%([jds]))/g;
+      const REGEXP = /(%?)(%([jdisf]))/g;
 
-      // $FlowFixMe[incompatible-call]
+      // $FlowFixMe[incompatible-type]
       formatted = formatted.replace(REGEXP, (match, escaped, ptn, flag) => {
+        if (escaped || args.length === 0) {
+          // Escaped specifiers (%%s) don't take an argument. Specifiers with no
+          // argument left stay literal, like in the browser console, rather
+          // than becoming 'undefined' or 'NaN'.
+          return match;
+        }
         let arg = args.shift();
         switch (flag) {
           case 's':
@@ -212,11 +217,7 @@ export function formatConsoleArgumentsToSingleString(
             arg = parseFloat(arg).toString();
             break;
         }
-        if (!escaped) {
-          return arg;
-        }
-        args.unshift(arg);
-        return match;
+        return arg;
       });
     }
   }
@@ -251,99 +252,19 @@ export function gte(a: string = '', b: string = ''): boolean {
 }
 
 export const isReactNativeEnvironment = (): boolean => {
-  // We've been relying on this for such a long time
+  // React Native sets navigator.product to 'ReactNative'. Browsers always report 'Gecko'.
+  // Prefer it over feature detection, since RN keeps adding web APIs (e.g. EventTarget, document).
+  // The typeof check is for hosts without a navigator global (e.g. Node < 21).
+  if (
+    typeof navigator !== 'undefined' &&
+    (navigator.product as string) === 'ReactNative'
+  ) {
+    return true;
+  }
+  // Fallback for environments that don't set navigator.product.
   // We should probably define the client for DevTools on the backend side and share it with the frontend
   return window.document == null;
 };
-
-function extractLocation(
-  url: string,
-): null | {sourceURL: string, line?: string, column?: string} {
-  if (url.indexOf(':') === -1) {
-    return null;
-  }
-
-  // remove any parentheses from start and end
-  const withoutParentheses = url.replace(/^\(+/, '').replace(/\)+$/, '');
-  const locationParts = /(at )?(.+?)(?::(\d+))?(?::(\d+))?$/.exec(
-    withoutParentheses,
-  );
-
-  if (locationParts == null) {
-    return null;
-  }
-
-  const [, , sourceURL, line, column] = locationParts;
-  return {sourceURL, line, column};
-}
-
-const CHROME_STACK_REGEXP = /^\s*at .*(\S+:\d+|\(native\))/m;
-function parseSourceFromChromeStack(stack: string): Source | null {
-  const frames = stack.split('\n');
-  // eslint-disable-next-line no-for-of-loops/no-for-of-loops
-  for (const frame of frames) {
-    const sanitizedFrame = frame.trim();
-
-    const locationInParenthesesMatch = sanitizedFrame.match(/ (\(.+\)$)/);
-    const possibleLocation = locationInParenthesesMatch
-      ? locationInParenthesesMatch[1]
-      : sanitizedFrame;
-
-    const location = extractLocation(possibleLocation);
-    // Continue the search until at least sourceURL is found
-    if (location == null) {
-      continue;
-    }
-
-    const {sourceURL, line = '1', column = '1'} = location;
-
-    return {
-      sourceURL,
-      line: parseInt(line, 10),
-      column: parseInt(column, 10),
-    };
-  }
-
-  return null;
-}
-
-function parseSourceFromFirefoxStack(stack: string): Source | null {
-  const frames = stack.split('\n');
-  // eslint-disable-next-line no-for-of-loops/no-for-of-loops
-  for (const frame of frames) {
-    const sanitizedFrame = frame.trim();
-    const frameWithoutFunctionName = sanitizedFrame.replace(
-      /((.*".+"[^@]*)?[^@]*)(?:@)/,
-      '',
-    );
-
-    const location = extractLocation(frameWithoutFunctionName);
-    // Continue the search until at least sourceURL is found
-    if (location == null) {
-      continue;
-    }
-
-    const {sourceURL, line = '1', column = '1'} = location;
-
-    return {
-      sourceURL,
-      line: parseInt(line, 10),
-      column: parseInt(column, 10),
-    };
-  }
-
-  return null;
-}
-
-export function parseSourceFromComponentStack(
-  componentStack: string,
-): Source | null {
-  if (componentStack.match(CHROME_STACK_REGEXP)) {
-    return parseSourceFromChromeStack(componentStack);
-  }
-
-  return parseSourceFromFirefoxStack(componentStack);
-}
 
 // 0.123456789 => 0.123
 // Expects high-resolution timestamp in milliseconds, like from performance.now()

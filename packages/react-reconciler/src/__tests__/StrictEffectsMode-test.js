@@ -22,35 +22,6 @@ describe('StrictEffectsMode', () => {
     ReactNoop = require('react-noop-renderer');
   });
 
-  // @gate !disableLegacyMode
-  it('should not double invoke effects in legacy mode', async () => {
-    const log = [];
-    function App({text}) {
-      React.useEffect(() => {
-        log.push('useEffect mount');
-        return () => log.push('useEffect unmount');
-      });
-
-      React.useLayoutEffect(() => {
-        log.push('useLayoutEffect mount');
-        return () => log.push('useLayoutEffect unmount');
-      });
-
-      return text;
-    }
-
-    const root = ReactNoop.createLegacyRoot();
-    await act(() => {
-      root.render(
-        <React.StrictMode>
-          <App text={'mount'} />
-        </React.StrictMode>,
-      );
-    });
-
-    expect(log).toEqual(['useLayoutEffect mount', 'useEffect mount']);
-  });
-
   it('double invoking for effects works properly', async () => {
     const log = [];
     function App({text}) {
@@ -452,39 +423,6 @@ describe('StrictEffectsMode', () => {
     expect(log).toEqual(['componentWillUnmount']);
   });
 
-  // @gate !disableLegacyMode
-  it('should not double invoke class lifecycles in legacy mode', async () => {
-    const log = [];
-    class App extends React.PureComponent {
-      componentDidMount() {
-        log.push('componentDidMount');
-      }
-
-      componentDidUpdate() {
-        log.push('componentDidUpdate');
-      }
-
-      componentWillUnmount() {
-        log.push('componentWillUnmount');
-      }
-
-      render() {
-        return this.props.text;
-      }
-    }
-
-    const root = ReactNoop.createLegacyRoot();
-    await act(() => {
-      root.render(
-        <React.StrictMode>
-          <App text={'mount'} />
-        </React.StrictMode>,
-      );
-    });
-
-    expect(log).toEqual(['componentDidMount']);
-  });
-
   it('double flushing passive effects only results in one double invoke', async () => {
     const log = [];
     function App({text}) {
@@ -626,6 +564,72 @@ describe('StrictEffectsMode', () => {
         'App useEffect mount',
       ]);
     }
+  });
+
+  it('reordering keyed children does not re-run effects', async () => {
+    const log = [];
+    function Child({label}) {
+      React.useEffect(() => {
+        log.push(`${label} useEffect mount`);
+        return () => log.push(`${label} useEffect unmount`);
+      }, []);
+      React.useLayoutEffect(() => {
+        log.push(`${label} useLayoutEffect mount`);
+        return () => log.push(`${label} useLayoutEffect unmount`);
+      }, []);
+
+      return null;
+    }
+
+    function App({keys}) {
+      return keys.map(key => <Child key={key} label={key} />);
+    }
+
+    await act(() => {
+      ReactNoop.render(
+        <React.StrictMode>
+          <App keys={['a', 'b']} />
+        </React.StrictMode>,
+      );
+    });
+
+    if (__DEV__) {
+      expect(log).toEqual([
+        'a useLayoutEffect mount',
+        'b useLayoutEffect mount',
+        'a useEffect mount',
+        'b useEffect mount',
+        'a useLayoutEffect unmount',
+        'b useLayoutEffect unmount',
+        'a useEffect unmount',
+        'b useEffect unmount',
+        'a useLayoutEffect mount',
+        'b useLayoutEffect mount',
+        'a useEffect mount',
+        'b useEffect mount',
+      ]);
+    } else {
+      expect(log).toEqual([
+        'a useLayoutEffect mount',
+        'b useLayoutEffect mount',
+        'a useEffect mount',
+        'b useEffect mount',
+      ]);
+    }
+
+    // Reordering existing children must not re-run their effects. The
+    // components are neither unmounted nor remounted, and their effect
+    // dependencies have not changed.
+    log.length = 0;
+    await act(() => {
+      ReactNoop.render(
+        <React.StrictMode>
+          <App keys={['b', 'a']} />
+        </React.StrictMode>,
+      );
+    });
+
+    expect(log).toEqual([]);
   });
 
   it('classes and functions are double invoked together correctly', async () => {
@@ -907,10 +911,9 @@ describe('StrictEffectsMode', () => {
       'Child suspended',
       'Fallback',
       'Fallback',
-
-      ...(gate('enableSiblingPrerendering')
-        ? ['Child rendered', 'Child suspended']
-        : []),
+      // pre-warming
+      'Child rendered',
+      'Child suspended',
     ]);
 
     log = [];
@@ -932,10 +935,9 @@ describe('StrictEffectsMode', () => {
       'Fallback',
       'Parent dep destroy',
       'Parent dep create',
-
-      ...(gate('enableSiblingPrerendering')
-        ? ['Child rendered', 'Child suspended']
-        : []),
+      // pre-warming
+      'Child rendered',
+      'Child suspended',
     ]);
 
     log = [];

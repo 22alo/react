@@ -9,12 +9,30 @@
 
 // libdefs cannot actually import. These are supposed to be the types imported
 // from 'react-native-renderer/src/ReactNativeTypes'
-type __MeasureOnSuccessCallback = any;
-type __MeasureInWindowOnSuccessCallback = any;
-type __MeasureLayoutOnSuccessCallback = any;
+type __MeasureOnSuccessCallback = (
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pageX: number,
+  pageY: number,
+) => void;
+type __MeasureInWindowOnSuccessCallback = (
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) => void;
+type __MeasureLayoutOnSuccessCallback = (
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+) => void;
 type __ReactNativeBaseComponentViewConfig = any;
 type __ViewConfigGetter = any;
 type __ViewConfig = any;
+type __AttributeConfiguration = any;
 
 // libdefs cannot actually import. This is supposed to be the type imported
 // from 'react-native-renderer/src/legacy-events/TopLevelEventTypes';
@@ -24,7 +42,6 @@ type __RNTopLevelEventType = any;
 // from 'react-reconciler/src/ReactCapturedValue'
 type __CapturedError = any;
 
-type DeepDifferOptions = {+unsafelyIgnoreFunctions?: boolean};
 type RawEventEmitterEvent = $ReadOnly<{
   eventName: string,
   // We expect, but do not/cannot require, that nativeEvent is an object
@@ -33,100 +50,23 @@ type RawEventEmitterEvent = $ReadOnly<{
   nativeEvent: {[string]: mixed, ...},
 }>;
 
-declare module 'react-native/Libraries/ReactPrivate/ReactNativePrivateInterface' {
-  declare export function deepDiffer(
-    one: any,
-    two: any,
-    maxDepth?: number,
-    options?: DeepDifferOptions,
-  ): boolean;
-  declare export function deepDiffer(
-    one: any,
-    two: any,
-    options: DeepDifferOptions,
-  ): boolean;
+declare opaque type __PublicInstance;
+declare opaque type __PublicTextInstance;
+declare opaque type __PublicRootInstance;
+
+declare module 'react-native/react-private-interface' {
+  declare export type FabricUIManager = __FabricUIManager;
+  declare export const fabricUIManager: __FabricUIManager;
+  // Feature flags owned by React Native. Each accessor is optional so that
+  // removing a flag on the React Native side doesn't throw here.
+  declare export interface ReactNativeFeatureFlags {
+    +enableStableFabricTextIdentity?: () => boolean;
+    +viewTransitionEnabled?: () => boolean;
+  }
+  declare export const ReactNativeFeatureFlags: ReactNativeFeatureFlags;
   declare export function deepFreezeAndThrowOnMutationInDev<T>(obj: T): T;
-  declare export function flattenStyle(style: any): any;
-  declare export const RCTEventEmitter: {
-    register: (eventEmitter: mixed) => void,
-    ...
-  };
-  declare export const TextInputState: {
-    blurTextInput: (object: any) => void,
-    focusTextInput: (object: any) => void,
-    ...
-  };
   declare export const ReactFiberErrorDialog: {
     showErrorDialog: (error: __CapturedError) => boolean,
-    ...
-  };
-  declare export const Platform: {OS: string, ...};
-  declare export const UIManager: {
-    customBubblingEventTypes: Object,
-    customDirectEventTypes: Object,
-    createView: (
-      reactTag: number,
-      viewName: string,
-      rootTag: number,
-      props: ?Object,
-    ) => void,
-    dispatchViewManagerCommand: (
-      reactTag: number,
-      command: string,
-      args: Array<any>,
-    ) => void,
-    manageChildren: (
-      containerTag: number,
-      moveFromIndices: Array<number>,
-      moveToIndices: Array<number>,
-      addChildReactTags: Array<number>,
-      addAtIndices: Array<number>,
-      removeAtIndices: Array<number>,
-    ) => void,
-    measure: (hostComponent: mixed, callback: Function) => void,
-    measureInWindow: (nativeTag: ?number, callback: Function) => void,
-    measureLayout: (
-      nativeTag: mixed,
-      nativeNode: number,
-      onFail: Function,
-      onSuccess: Function,
-    ) => void,
-    removeRootView: (containerTag: number) => void,
-    removeSubviewsFromContainerWithID: (containerId: number) => void,
-    replaceExistingNonRootView: () => void,
-    setChildren: (containerTag: number, reactTags: Array<number>) => void,
-    updateView: (reactTag: number, viewName: string, props: ?Object) => void,
-    __takeSnapshot: (
-      view?: 'window' | Element | number,
-      options?: {
-        width?: number,
-        height?: number,
-        format?: 'png' | 'jpeg',
-        quality?: number,
-        ...
-      },
-    ) => Promise<any>,
-    setJSResponder: (reactTag: number, blockNativeResponder: boolean) => void,
-    clearJSResponder: () => void,
-    findSubviewIn: (
-      reactTag: ?number,
-      point: Array<number>,
-      callback: (
-        nativeViewTag: number,
-        left: number,
-        top: number,
-        width: number,
-        height: number,
-      ) => void,
-    ) => void,
-    ...
-  };
-  declare export const legacySendAccessibilityEvent: (
-    reactTag: number,
-    eventTypeName: string,
-  ) => void;
-  declare export const BatchedBridge: {
-    registerCallableModule: (name: string, module: Object) => void,
     ...
   };
   declare export const ReactNativeViewConfigRegistry: {
@@ -141,9 +81,14 @@ declare module 'react-native/Libraries/ReactPrivate/ReactNativePrivateInterface'
     emit: (channel: string, event: RawEventEmitterEvent) => string,
     ...
   };
-  declare export opaque type PublicInstance;
-  declare export opaque type PublicTextInstance;
-  declare export opaque type PublicRootInstance;
+  declare export type PublicInstance = __PublicInstance;
+  declare export type PublicTextInstance = __PublicTextInstance;
+  declare export type PublicRootInstance = __PublicRootInstance;
+  declare export type MeasureOnSuccessCallback = __MeasureOnSuccessCallback;
+  declare export type MeasureInWindowOnSuccessCallback =
+    __MeasureInWindowOnSuccessCallback;
+  declare export type MeasureLayoutOnSuccessCallback =
+    __MeasureLayoutOnSuccessCallback;
   declare export function getNodeFromPublicInstance(
     publicInstance: PublicInstance,
   ): Object;
@@ -165,18 +110,34 @@ declare module 'react-native/Libraries/ReactPrivate/ReactNativePrivateInterface'
   declare export function getInternalInstanceHandleFromPublicInstance(
     publicInstance: PublicInstance,
   ): ?Object;
+  declare export function dispatchNativeEvent(
+    target: ?EventTarget,
+    type: string,
+    eventData: {[string]: mixed},
+  ): void;
+  declare export function createAttributePayload(
+    props: Object,
+    validAttributes: __AttributeConfiguration,
+  ): null | Object;
+  declare export function diffAttributePayloads(
+    prevProps: Object,
+    nextProps: Object,
+    validAttributes: __AttributeConfiguration,
+  ): null | Object;
 }
 
-declare module 'react-native/Libraries/ReactPrivate/ReactNativePrivateInitializeCore' {
+declare module 'react-native/setup-env' {
 }
 
-// eslint-disable-next-line no-unused-vars
-declare const RN$enableMicrotasksInReact: boolean;
+declare module 'react-native' {
+  declare export type HostInstance = __PublicInstance;
+  declare export type PublicTextInstance = __PublicTextInstance;
+  declare export type PublicRootInstance = __PublicRootInstance;
+  declare export type MeasureOnSuccessCallback = __MeasureOnSuccessCallback;
+}
 
-// This is needed for a short term solution.
-// See https://github.com/facebook/react/pull/15490 for more info
-// eslint-disable-next-line no-unused-vars
-declare const nativeFabricUIManager: {
+// See https://github.com/react/react/pull/15490 for more info
+type __FabricUIManager = {
   createNode: (
     reactTag: number,
     viewName: string,
@@ -243,6 +204,20 @@ declare const nativeFabricUIManager: {
   ) => void,
   unstable_DefaultEventPriority: number,
   unstable_DiscreteEventPriority: number,
+  unstable_ContinuousEventPriority: number,
+  unstable_IdleEventPriority: number,
   unstable_getCurrentEventPriority: () => number,
+  applyViewTransitionName: (
+    node: Object,
+    name: string,
+    className: ?string,
+  ) => void,
+  createViewTransitionInstance: (name: string, tag: number) => void,
+  startViewTransition: (mutationCallback: () => void) => {
+    finished: Promise<void>,
+    ready: Promise<void>,
+  },
+  startViewTransitionReadyFinished: () => void,
+  suspendOnActiveViewTransition: () => void,
   ...
 };

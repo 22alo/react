@@ -9,12 +9,12 @@ let useLayoutEffect;
 let useEffect;
 let useInsertionEffect;
 let useMemo;
-let useRef;
 let startTransition;
 let waitForPaint;
 let waitFor;
 let assertLog;
 let assertConsoleErrorDev;
+let Suspense;
 
 describe('Activity', () => {
   beforeEach(() => {
@@ -25,13 +25,13 @@ describe('Activity', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     LegacyHidden = React.unstable_LegacyHidden;
-    Activity = React.unstable_Activity;
+    Activity = React.Activity;
+    Suspense = React.Suspense;
     useState = React.useState;
     useInsertionEffect = React.useInsertionEffect;
     useLayoutEffect = React.useLayoutEffect;
     useEffect = React.useEffect;
     useMemo = React.useMemo;
-    useRef = React.useRef;
     startTransition = React.startTransition;
 
     const InternalTestUtils = require('internal-test-utils');
@@ -44,30 +44,6 @@ describe('Activity', () => {
   function Text(props) {
     Scheduler.log(props.text);
     return <span prop={props.text}>{props.children}</span>;
-  }
-
-  function LoggedText({text, children}) {
-    useInsertionEffect(() => {
-      Scheduler.log(`mount insertion ${text}`);
-      return () => {
-        Scheduler.log(`unmount insertion ${text}`);
-      };
-    });
-
-    useEffect(() => {
-      Scheduler.log(`mount ${text}`);
-      return () => {
-        Scheduler.log(`unmount ${text}`);
-      };
-    });
-
-    useLayoutEffect(() => {
-      Scheduler.log(`mount layout ${text}`);
-      return () => {
-        Scheduler.log(`unmount layout ${text}`);
-      };
-    });
-    return <Text text={text}>{children}</Text>;
   }
 
   // @gate enableLegacyHidden
@@ -129,51 +105,6 @@ describe('Activity', () => {
     );
   });
 
-  // @gate enableLegacyHidden && !disableLegacyMode
-  it('does not defer in legacy mode', async () => {
-    let setState;
-    function Foo() {
-      const [state, _setState] = useState('A');
-      setState = _setState;
-      return <Text text={state} />;
-    }
-
-    const root = ReactNoop.createLegacyRoot();
-    await act(() => {
-      root.render(
-        <>
-          <LegacyHidden mode="hidden">
-            <Foo />
-          </LegacyHidden>
-          <Text text="Outside" />
-        </>,
-      );
-
-      ReactNoop.flushSync();
-
-      // Should not defer the hidden tree
-      assertLog(['A', 'Outside']);
-    });
-    expect(root).toMatchRenderedOutput(
-      <>
-        <span prop="A" />
-        <span prop="Outside" />
-      </>,
-    );
-
-    // Test that the children can be updated
-    await act(() => {
-      setState('B');
-    });
-    assertLog(['B']);
-    expect(root).toMatchRenderedOutput(
-      <>
-        <span prop="B" />
-        <span prop="Outside" />
-      </>,
-    );
-  });
-
   // @gate enableLegacyHidden
   it('does defer in concurrent mode', async () => {
     let setState;
@@ -220,7 +151,6 @@ describe('Activity', () => {
     );
   });
 
-  // @gate enableActivity
   it('mounts without layout effects when hidden', async () => {
     function Child({text}) {
       useLayoutEffect(() => {
@@ -258,7 +188,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span prop="Child" />);
   });
 
-  // @gate enableActivity
   it('mounts/unmounts layout effects when visibility changes (starting visible)', async () => {
     function Child({text}) {
       useLayoutEffect(() => {
@@ -304,9 +233,8 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span prop="Child" />);
   });
 
-  // @gate enableActivity
   it('nested offscreen does not call componentWillUnmount when hidden', async () => {
-    // This is a bug that appeared during production test of <unstable_Activity />.
+    // This is a bug that appeared during production test of <Activity />.
     // It is a very specific scenario with nested Offscreens. The inner offscreen
     // goes from visible to hidden in synchronous update.
     class ClassComponent extends React.Component {
@@ -408,7 +336,6 @@ describe('Activity', () => {
     assertLog(['child']);
   });
 
-  // @gate enableActivity
   it('mounts/unmounts layout effects when visibility changes (starting hidden)', async () => {
     function Child({text}) {
       useLayoutEffect(() => {
@@ -455,7 +382,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span hidden={true} prop="Child" />);
   });
 
-  // @gate enableActivity
   it('hides children of offscreen after layout effects are destroyed', async () => {
     const root = ReactNoop.createRoot();
     function Child({text}) {
@@ -542,7 +468,6 @@ describe('Activity', () => {
     assertLog(['Unmount layout']);
   });
 
-  // @gate enableActivity
   it('hides new insertions into an already hidden tree', async () => {
     const root = ReactNoop.createRoot();
     await act(() => {
@@ -572,7 +497,6 @@ describe('Activity', () => {
     );
   });
 
-  // @gate enableActivity
   it('hides updated nodes inside an already hidden tree', async () => {
     const root = ReactNoop.createRoot();
     await act(() => {
@@ -618,7 +542,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span>Hi</span>);
   });
 
-  // @gate enableActivity
   it('revealing a hidden tree at high priority does not cause tearing', async () => {
     // When revealing an offscreen tree, we need to include updates that were
     // previously deferred because the tree was hidden, even if they are lower
@@ -747,7 +670,6 @@ describe('Activity', () => {
     expect(areOuterAndInnerConsistent()).toBe(true);
   });
 
-  // @gate enableActivity
   it('regression: Activity instance is sometimes null during setState', async () => {
     let setState;
     function Child() {
@@ -758,7 +680,7 @@ describe('Activity', () => {
 
     const root = ReactNoop.createRoot();
     await act(() => {
-      root.render(<Activity hidden={false} />);
+      root.render(<Activity />);
     });
     assertLog([]);
     expect(root).toMatchRenderedOutput(null);
@@ -767,7 +689,7 @@ describe('Activity', () => {
       // Partially render a component
       startTransition(() => {
         root.render(
-          <Activity hidden={false}>
+          <Activity>
             <Child />
             <Text text="Sibling" />
           </Activity>,
@@ -790,7 +712,7 @@ describe('Activity', () => {
       assertConsoleErrorDev([
         "Can't perform a React state update on a component that hasn't mounted yet. " +
           'This indicates that you have a side-effect in your render function that ' +
-          'asynchronously later calls tries to update the component. ' +
+          'asynchronously tries to update the component. ' +
           'Move this work to useEffect instead.\n' +
           '    in Child (at **)',
       ]);
@@ -798,7 +720,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(null);
   });
 
-  // @gate enableActivity
   it('class component setState callbacks do not fire until tree is visible', async () => {
     const root = ReactNoop.createRoot();
 
@@ -850,7 +771,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span prop="C" />);
   });
 
-  // @gate enableActivity
   it('does not call componentDidUpdate when reappearing a hidden class component', async () => {
     class Child extends React.Component {
       componentDidMount() {
@@ -900,7 +820,6 @@ describe('Activity', () => {
     assertLog(['componentDidMount']);
   });
 
-  // @gate enableActivity
   it(
     'when reusing old components (hidden -> visible), layout effects fire ' +
       'with same timing as if it were brand new',
@@ -953,7 +872,6 @@ describe('Activity', () => {
     },
   );
 
-  // @gate enableActivity
   it(
     'when reusing old components (hidden -> visible), layout effects fire ' +
       'with same timing as if it were brand new (includes setState callback)',
@@ -1016,7 +934,6 @@ describe('Activity', () => {
     },
   );
 
-  // @gate enableActivity
   it('defer passive effects when prerendering a new Activity tree', async () => {
     function Child({label}) {
       useEffect(() => {
@@ -1134,7 +1051,6 @@ describe('Activity', () => {
     assertLog(['Shell', 'More']);
   });
 
-  // @gate enableActivity
   it('passive effects are connected and disconnected when the visibility changes', async () => {
     function Child({step}) {
       useEffect(() => {
@@ -1191,7 +1107,6 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span prop={2} />);
   });
 
-  // @gate enableActivity
   it('passive effects are unmounted on hide in the same order as during a deletion: parent before child', async () => {
     function Child({label}) {
       useEffect(() => {
@@ -1249,7 +1164,6 @@ describe('Activity', () => {
   // Re-enable this test once we add this ability. For example, we'll likely add
   // either an option or a heuristic to mount passive effects inside a hidden
   // tree after a delay.
-  // @gate enableActivity
   // eslint-disable-next-line jest/no-disabled-tests
   it.skip("don't defer passive effects when prerendering in a tree whose effects are already connected", async () => {
     function Child({label}) {
@@ -1306,7 +1220,6 @@ describe('Activity', () => {
     ]);
   });
 
-  // @gate enableActivity
   it('does not mount effects when prerendering a nested Activity boundary', async () => {
     function Child({label}) {
       useEffect(() => {
@@ -1384,7 +1297,6 @@ describe('Activity', () => {
     );
   });
 
-  // @gate enableActivity
   it('reveal an outer Activity boundary without revealing an inner one', async () => {
     function Child({label}) {
       useEffect(() => {
@@ -1450,7 +1362,70 @@ describe('Activity', () => {
     );
   });
 
-  // @gate enableActivity
+  it('reveal an inner Activity boundary without revealing an outer one on the same host child', async () => {
+    // This ensures that no update is scheduled, which would cover up the bug if the parent
+    // then re-hides the child on the way up.
+    const memoizedElement = <div />;
+    function App({showOuter, showInner}) {
+      return (
+        <Activity mode={showOuter ? 'visible' : 'hidden'} name="Outer">
+          <Activity mode={showInner ? 'visible' : 'hidden'} name="Inner">
+            {memoizedElement}
+          </Activity>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+
+    // Prerender the whole tree.
+    await act(() => {
+      root.render(<App showOuter={false} showInner={false} />);
+    });
+    expect(root).toMatchRenderedOutput(<div hidden={true} />);
+
+    await act(() => {
+      root.render(<App showOuter={false} showInner={true} />);
+    });
+    expect(root).toMatchRenderedOutput(<div hidden={true} />);
+  });
+
+  it('reveal an inner Suspense boundary without revealing an outer Activity on the same host child', async () => {
+    // This ensures that no update is scheduled, which would cover up the bug if the parent
+    // then re-hides the child on the way up.
+    const memoizedElement = <div />;
+    const promise = new Promise(() => {});
+    function App({showOuter, showInner}) {
+      return (
+        <Activity mode={showOuter ? 'visible' : 'hidden'} name="Outer">
+          <Suspense name="Inner">
+            {memoizedElement}
+            {showInner ? null : promise}
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+
+    // Prerender the whole tree.
+    await act(() => {
+      root.render(<App showOuter={false} showInner={true} />);
+    });
+    expect(root).toMatchRenderedOutput(<div hidden={true} />);
+
+    // Resuspend the inner.
+    await act(() => {
+      root.render(<App showOuter={false} showInner={false} />);
+    });
+    expect(root).toMatchRenderedOutput(<div hidden={true} />);
+
+    await act(() => {
+      root.render(<App showOuter={false} showInner={true} />);
+    });
+    expect(root).toMatchRenderedOutput(<div hidden={true} />);
+  });
+
   it('insertion effects are not disconnected when the visibility changes', async () => {
     function Child({step}) {
       useInsertionEffect(() => {
@@ -1507,640 +1482,348 @@ describe('Activity', () => {
     expect(root).toMatchRenderedOutput(<span prop={2} />);
   });
 
-  describe('manual interactivity', () => {
-    // @gate enableActivity
-    it('should attach ref only for mode null', async () => {
-      let offscreenRef;
+  it('getSnapshotBeforeUpdate does not run in hidden trees', async () => {
+    let setState;
 
-      function App({mode}) {
-        offscreenRef = useRef(null);
-        return (
-          <Activity
-            mode={mode}
-            ref={ref => {
-              offscreenRef.current = ref;
-            }}>
-            <div />
-          </Activity>
-        );
+    class Child extends React.Component {
+      getSnapshotBeforeUpdate(prevProps) {
+        const snapshot = `snapshot-${prevProps.value}-to-${this.props.value}`;
+        Scheduler.log(`getSnapshotBeforeUpdate: ${snapshot}`);
+        return snapshot;
       }
-
-      const root = ReactNoop.createRoot();
-
-      await act(() => {
-        root.render(<App mode={'manual'} />);
-      });
-
-      expect(offscreenRef.current).not.toBeNull();
-
-      await act(() => {
-        root.render(<App mode={'visible'} />);
-      });
-
-      expect(offscreenRef.current).toBeNull();
-
-      await act(() => {
-        root.render(<App mode={'hidden'} />);
-      });
-
-      expect(offscreenRef.current).toBeNull();
-
-      await act(() => {
-        root.render(<App mode={'manual'} />);
-      });
-
-      expect(offscreenRef.current).not.toBeNull();
-    });
-
-    // @gate enableActivity
-    it('should lower update priority for detached Activity', async () => {
-      let updateChildState;
-      let updateHighPriorityComponentState;
-      let offscreenRef;
-
-      function Child() {
-        const [state, _stateUpdate] = useState(0);
-        updateChildState = _stateUpdate;
-        const text = 'Child ' + state;
-        return <Text text={text} />;
+      componentDidUpdate(prevProps, prevState, snapshot) {
+        Scheduler.log(`componentDidUpdate: ${snapshot}`);
       }
-
-      function HighPriorityComponent(props) {
-        const [state, _stateUpdate] = useState(0);
-        updateHighPriorityComponentState = _stateUpdate;
-        const text = 'HighPriorityComponent ' + state;
-        return (
-          <>
-            <Text text={text} />
-            {props.children}
-          </>
-        );
+      componentDidMount() {
+        Scheduler.log('componentDidMount');
       }
-
-      function App() {
-        offscreenRef = useRef(null);
-        return (
-          <>
-            <HighPriorityComponent>
-              <Activity mode={'manual'} ref={offscreenRef}>
-                <Child />
-              </Activity>
-            </HighPriorityComponent>
-          </>
-        );
+      componentWillUnmount() {
+        Scheduler.log('componentWillUnmount');
       }
-
-      const root = ReactNoop.createRoot();
-
-      await act(() => {
-        root.render(<App />);
-      });
-
-      assertLog(['HighPriorityComponent 0', 'Child 0']);
-      expect(root).toMatchRenderedOutput(
-        <>
-          <span prop="HighPriorityComponent 0" />
-          <span prop="Child 0" />
-        </>,
-      );
-
-      expect(offscreenRef.current).not.toBeNull();
-
-      // Activity is attached by default. State updates from offscreen are **not defered**.
-      await act(async () => {
-        updateChildState(1);
-        updateHighPriorityComponentState(1);
-        await waitForPaint(['HighPriorityComponent 1', 'Child 1']);
-        expect(root).toMatchRenderedOutput(
-          <>
-            <span prop="HighPriorityComponent 1" />
-            <span prop="Child 1" />
-          </>,
-        );
-      });
-
-      await act(() => {
-        offscreenRef.current.detach();
-      });
-
-      // Activity is detached. State updates from offscreen are **defered**.
-      await act(async () => {
-        updateChildState(2);
-        updateHighPriorityComponentState(2);
-        await waitForPaint(['HighPriorityComponent 2']);
-        expect(root).toMatchRenderedOutput(
-          <>
-            <span prop="HighPriorityComponent 2" />
-            <span prop="Child 1" />
-          </>,
-        );
-      });
-
-      assertLog(['Child 2']);
-      expect(root).toMatchRenderedOutput(
-        <>
-          <span prop="HighPriorityComponent 2" />
-          <span prop="Child 2" />
-        </>,
-      );
-
-      await act(() => {
-        offscreenRef.current.attach();
-      });
-
-      // Activity is attached. State updates from offscreen are **not defered**.
-      await act(async () => {
-        updateChildState(3);
-        updateHighPriorityComponentState(3);
-        await waitForPaint(['HighPriorityComponent 3', 'Child 3']);
-        expect(root).toMatchRenderedOutput(
-          <>
-            <span prop="HighPriorityComponent 3" />
-            <span prop="Child 3" />
-          </>,
-        );
-      });
-    });
-
-    // @gate enableActivity
-    it('defers detachment if called during commit', async () => {
-      let updateChildState;
-      let updateHighPriorityComponentState;
-      let offscreenRef;
-      let nextRenderTriggerDetach = false;
-      let nextRenderTriggerAttach = false;
-
-      function Child() {
-        const [state, _stateUpdate] = useState(0);
-        updateChildState = _stateUpdate;
-        const text = 'Child ' + state;
-        return <Text text={text} />;
+      render() {
+        Scheduler.log(`render: ${this.props.value}`);
+        return <span prop={this.props.value} />;
       }
+    }
 
-      function HighPriorityComponent(props) {
-        const [state, _stateUpdate] = useState(0);
-        updateHighPriorityComponentState = _stateUpdate;
-        const text = 'HighPriorityComponent ' + state;
-        useLayoutEffect(() => {
-          if (nextRenderTriggerDetach) {
-            _stateUpdate(state + 1);
-            updateChildState(state + 1);
-            offscreenRef.current.detach();
-            nextRenderTriggerDetach = false;
-          }
-
-          if (nextRenderTriggerAttach) {
-            offscreenRef.current.attach();
-            nextRenderTriggerAttach = false;
-          }
-        });
-        return (
-          <>
-            <Text text={text} />
-            {props.children}
-          </>
-        );
-      }
-
-      function App() {
-        offscreenRef = useRef(null);
-        return (
-          <>
-            <HighPriorityComponent>
-              <Activity mode={'manual'} ref={offscreenRef}>
-                <Child />
-              </Activity>
-            </HighPriorityComponent>
-          </>
-        );
-      }
-
-      const root = ReactNoop.createRoot();
-
-      await act(() => {
-        root.render(<App />);
-      });
-
-      assertLog(['HighPriorityComponent 0', 'Child 0']);
-
-      nextRenderTriggerDetach = true;
-
-      // Activity is attached and gets detached inside useLayoutEffect.
-      // State updates from offscreen are **defered**.
-      await act(async () => {
-        updateChildState(1);
-        updateHighPriorityComponentState(1);
-        await waitForPaint([
-          'HighPriorityComponent 1',
-          'Child 1',
-          'HighPriorityComponent 2',
-        ]);
-        expect(root).toMatchRenderedOutput(
-          <>
-            <span prop="HighPriorityComponent 2" />
-            <span prop="Child 1" />
-          </>,
-        );
-      });
-
-      assertLog(['Child 2']);
-      expect(root).toMatchRenderedOutput(
-        <>
-          <span prop="HighPriorityComponent 2" />
-          <span prop="Child 2" />
-        </>,
-      );
-
-      nextRenderTriggerAttach = true;
-
-      // Activity is detached. State updates from offscreen are **defered**.
-      // Activity is attached inside useLayoutEffect;
-      await act(async () => {
-        updateChildState(3);
-        updateHighPriorityComponentState(3);
-        await waitForPaint(['HighPriorityComponent 3', 'Child 3']);
-        expect(root).toMatchRenderedOutput(
-          <>
-            <span prop="HighPriorityComponent 3" />
-            <span prop="Child 3" />
-          </>,
-        );
-      });
-    });
-  });
-
-  // @gate enableActivity
-  it('should detach ref if Activity is unmounted', async () => {
-    let offscreenRef;
-
-    function App({showOffscreen}) {
-      offscreenRef = useRef(null);
-      return showOffscreen ? (
-        <Activity
-          mode={'manual'}
-          ref={ref => {
-            offscreenRef.current = ref;
-          }}>
-          <div />
+    function Wrapper({show}) {
+      const [value, _setState] = useState(1);
+      setState = _setState;
+      return (
+        <Activity mode={show ? 'visible' : 'hidden'}>
+          <Child value={value} />
         </Activity>
-      ) : null;
+      );
     }
 
     const root = ReactNoop.createRoot();
 
+    // Initial render
     await act(() => {
-      root.render(<App showOffscreen={true} />);
+      root.render(<Wrapper show={true} />);
     });
+    assertLog(['render: 1', 'componentDidMount']);
 
-    expect(offscreenRef.current).not.toBeNull();
-
+    // Hide the Activity
     await act(() => {
-      root.render(<App showOffscreen={false} />);
+      root.render(<Wrapper show={false} />);
     });
+    assertLog([
+      'componentWillUnmount',
+      'render: 1',
+      // Bugfix: snapshots for hidden trees should not need to be read.
+      ...(gate('enableViewTransition')
+        ? []
+        : ['getSnapshotBeforeUpdate: snapshot-1-to-1']),
+    ]);
 
-    expect(offscreenRef.current).toBeNull();
-
+    // Trigger an update while hidden by calling setState
     await act(() => {
-      root.render(<App showOffscreen={true} />);
+      setState(2);
     });
+    assertLog([
+      'render: 2',
+      ...(gate('enableViewTransition')
+        ? []
+        : ['getSnapshotBeforeUpdate: snapshot-1-to-2']),
+    ]);
 
-    expect(offscreenRef.current).not.toBeNull();
+    // This is treated as a new mount so the snapshot also shouldn't be read.
+    await act(() => {
+      root.render(<Wrapper show={true} />);
+    });
+    assertLog([
+      'render: 2',
+      ...(gate('enableViewTransition')
+        ? []
+        : ['getSnapshotBeforeUpdate: snapshot-2-to-2']),
+      'componentDidMount',
+    ]);
   });
 
-  // @gate enableActivity
-  it('should detach ref when parent Activity is hidden', async () => {
-    let offscreenRef;
+  it('warns if you pass a hidden prop', async () => {
+    function App() {
+      return (
+        // eslint-disable-next-line react/jsx-boolean-value
+        <Activity hidden>
+          <div />
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App show={true} step={1} />);
+    });
+    assertConsoleErrorDev([
+      '<Activity> doesn\'t accept a hidden prop. Use mode="hidden" instead.\n' +
+        '- <Activity hidden>\n' +
+        '+ <Activity mode="hidden">\n' +
+        '    in Activity (at **)\n' +
+        '    in App (at **)',
+    ]);
+  });
+
+  it('reveals a hidden tree with a transition that already committed outside of it', async () => {
+    let setOuter;
+    function Outer() {
+      const [value, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <Text text={'Outer ' + value} />;
+    }
+
+    let setInner;
+    function Inner() {
+      const [value, _setInner] = useState(0);
+      setInner = _setInner;
+      return <Text text={'Inner ' + value} />;
+    }
 
     function App({mode}) {
-      offscreenRef = useRef(null);
+      return (
+        <>
+          <Outer />
+          <div>
+            <Activity mode={mode}>
+              <Inner />
+            </Activity>
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 0', 'Inner 0']);
+
+    // Schedule a transition that updates both components.
+    startTransition(() => {
+      setOuter(1);
+      setInner(1);
+    });
+
+    // Before the transition renders, hide the inner tree.
+    ReactNoop.flushSync(() => root.render(<App mode="hidden" />));
+    assertLog(['Outer 0']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 0" />
+        <div>
+          <span hidden={true} prop="Inner 0" />
+        </div>
+      </>,
+    );
+
+    // The transition commits. The inner tree is hidden, so it's skipped.
+    await waitForPaint(['Outer 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span hidden={true} prop="Inner 0" />
+        </div>
+      </>,
+    );
+
+    // Reveal the inner tree. It should include the update from the
+    // transition, because the transition has already committed.
+    ReactNoop.flushSync(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 1', 'Inner 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span prop="Inner 1" />
+        </div>
+      </>,
+    );
+  });
+
+  it('reveals a hidden tree with a transition that was scheduled while it was hidden', async () => {
+    let setOuter;
+    function Outer() {
+      const [value, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <Text text={'Outer ' + value} />;
+    }
+
+    let setInner;
+    let setLabel;
+    function Inner() {
+      const [value, _setInner] = useState(0);
+      setInner = _setInner;
+      const [label, _setLabel] = useState('A');
+      setLabel = _setLabel;
+      return <Text text={'Inner ' + label + value} />;
+    }
+
+    function App({mode}) {
+      return (
+        <>
+          <Outer />
+          <div>
+            <Activity mode={mode}>
+              <Inner />
+            </Activity>
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App mode="hidden" />));
+    assertLog(['Outer 0', 'Inner A0']);
+
+    // Schedule a transition that updates both components.
+    startTransition(() => {
+      setOuter(1);
+      setInner(1);
+    });
+
+    // Before the transition renders, update the hidden tree in another lane.
+    ReactNoop.flushSync(() => setLabel('B'));
+    assertLog([]);
+
+    // The transition commits. The inner tree is hidden, so it's skipped.
+    await waitForPaint(['Outer 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span hidden={true} prop="Inner A0" />
+        </div>
+      </>,
+    );
+
+    // Reveal the inner tree. It should include both updates, because the
+    // transition has already committed.
+    ReactNoop.flushSync(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 1', 'Inner B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span prop="Inner B1" />
+        </div>
+      </>,
+    );
+  });
+
+  it('keeps the children of a component that deleted a child before the tree was hidden', async () => {
+    let setShowExtra;
+    let setLast;
+    function List() {
+      const [showExtra, _setShowExtra] = useState(true);
+      setShowExtra = _setShowExtra;
+      const [last, _setLast] = useState('B');
+      setLast = _setLast;
+      return (
+        <>
+          {showExtra ? <Text text="Extra" /> : null}
+          <Text text="A" />
+          <Text text={last} />
+        </>
+      );
+    }
+
+    let setCount;
+    function Wrapper({children}) {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      Scheduler.log('Wrapper ' + count);
+      return children;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
       return (
         <Activity mode={mode}>
-          <Activity mode={'manual'} ref={offscreenRef}>
-            <div />
-          </Activity>
+          <Wrapper>
+            <List />
+          </Wrapper>
         </Activity>
       );
     }
 
     const root = ReactNoop.createRoot();
-
     await act(() => {
-      root.render(<App mode={'hidden'} />);
+      root.render(<App />);
     });
+    assertLog(['Wrapper 0', 'Extra', 'A', 'B']);
 
-    expect(offscreenRef.current).toBeNull();
-
+    // List deletes a child.
     await act(() => {
-      root.render(<App mode={'visible'} />);
+      setShowExtra(false);
     });
+    assertLog(['A', 'B']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="B" />
+      </>,
+    );
 
-    expect(offscreenRef.current).not.toBeNull();
-    await act(() => {
-      root.render(<App mode={'hidden'} />);
-    });
-
-    expect(offscreenRef.current).toBeNull();
-  });
-
-  // @gate enableActivity
-  it('should change _current', async () => {
-    let offscreenRef;
-    const root = ReactNoop.createRoot();
-
-    function App({children}) {
-      offscreenRef = useRef(null);
-      return (
-        <Activity mode={'manual'} ref={offscreenRef}>
-          {children}
-        </Activity>
-      );
-    }
-
-    await act(() => {
-      root.render(
-        <App>
-          <div />
-        </App>,
-      );
-    });
-
-    expect(offscreenRef.current).not.toBeNull();
-    const firstFiber = offscreenRef.current._current;
-
-    await act(() => {
-      root.render(
-        <App>
-          <span />
-        </App>,
-      );
-    });
-
-    expect(offscreenRef.current._current === firstFiber).toBeFalsy();
-  });
-
-  // @gate enableActivity
-  it('does not mount tree until attach is called', async () => {
-    let offscreenRef;
-    let spanRef;
-
-    function Child() {
-      spanRef = useRef(null);
-      useEffect(() => {
-        Scheduler.log('Mount Child');
-        return () => {
-          Scheduler.log('Unmount Child');
-        };
+    await act(async () => {
+      // A transition renders Wrapper. List has no work of its own, so its
+      // work-in-progress fiber has the same children as the current one.
+      startTransition(() => {
+        setCount(1);
       });
-      useLayoutEffect(() => {
-        Scheduler.log('Mount Layout Child');
-        return () => {
-          Scheduler.log('Unmount Layout Child');
-        };
+      await waitFor(['Wrapper 1']);
+
+      // Before the transition finishes, hide the tree. The transition's
+      // render is thrown away.
+      ReactNoop.flushSync(() => {
+        setMode('hidden');
       });
-
-      return <span ref={spanRef}>Child</span>;
-    }
-
-    function App() {
-      return (
-        <Activity mode={'manual'} ref={el => (offscreenRef = el)}>
-          <Child />
-        </Activity>
+      assertLog([]);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true} prop="A" />
+          <span hidden={true} prop="B" />
+        </>,
       );
-    }
-
-    const root = ReactNoop.createRoot();
-
-    await act(() => {
-      root.render(<App />);
     });
+    // The transition is rendered again. The hidden tree is deferred, and then
+    // prerendered.
+    assertLog(['Wrapper 1', 'A', 'B']);
 
-    expect(offscreenRef).not.toBeNull();
-    expect(spanRef.current).not.toBeNull();
-    assertLog(['Mount Layout Child', 'Mount Child']);
-
+    // Update the last child while the tree is hidden, and reveal the tree.
     await act(() => {
-      offscreenRef.detach();
+      setLast('C');
     });
-
-    expect(spanRef.current).toBeNull();
-    assertLog(['Unmount Layout Child', 'Unmount Child']);
-
-    // Calling attach on already attached Activity.
+    assertLog(['A', 'C']);
     await act(() => {
-      offscreenRef.detach();
+      setMode('visible');
     });
-
-    assertLog([]);
-
-    await act(() => {
-      offscreenRef.attach();
-    });
-
-    expect(spanRef.current).not.toBeNull();
-    assertLog(['Mount Layout Child', 'Mount Child']);
-
-    // Calling attach on already attached Activity
-    offscreenRef.attach();
-
-    assertLog([]);
-  });
-
-  // @gate enableActivity
-  it('handles nested manual offscreens', async () => {
-    let outerOffscreen;
-    let innerOffscreen;
-
-    function App() {
-      return (
-        <LoggedText text={'outer'}>
-          <Activity mode={'manual'} ref={el => (outerOffscreen = el)}>
-            <LoggedText text={'middle'}>
-              <Activity mode={'manual'} ref={el => (innerOffscreen = el)}>
-                <LoggedText text={'inner'} />
-              </Activity>
-            </LoggedText>
-          </Activity>
-        </LoggedText>
-      );
-    }
-
-    const root = ReactNoop.createRoot();
-
-    await act(() => {
-      root.render(<App />);
-    });
-
-    assertLog([
-      'outer',
-      'middle',
-      'inner',
-      'mount insertion inner',
-      'mount insertion middle',
-      'mount insertion outer',
-      'mount layout inner',
-      'mount layout middle',
-      'mount layout outer',
-      'mount inner',
-      'mount middle',
-      'mount outer',
-    ]);
-
-    expect(outerOffscreen).not.toBeNull();
-    expect(innerOffscreen).not.toBeNull();
-
-    await act(() => {
-      outerOffscreen.detach();
-    });
-
-    expect(innerOffscreen).toBeNull();
-
-    assertLog([
-      'unmount layout middle',
-      'unmount layout inner',
-      'unmount middle',
-      'unmount inner',
-    ]);
-
-    await act(() => {
-      outerOffscreen.attach();
-    });
-
-    assertLog([
-      'mount layout inner',
-      'mount layout middle',
-      'mount inner',
-      'mount middle',
-    ]);
-
-    await act(() => {
-      innerOffscreen.detach();
-    });
-
-    assertLog(['unmount layout inner', 'unmount inner']);
-
-    // Calling detach on already detached Activity.
-    await act(() => {
-      innerOffscreen.detach();
-    });
-
-    assertLog([]);
-
-    await act(() => {
-      innerOffscreen.attach();
-    });
-
-    assertLog(['mount layout inner', 'mount inner']);
-
-    await act(() => {
-      innerOffscreen.detach();
-      outerOffscreen.attach();
-    });
-
-    assertLog(['unmount layout inner', 'unmount inner']);
-
-    await act(() => {
-      root.render(null);
-    });
-
-    assertLog([
-      'unmount insertion outer',
-      'unmount layout outer',
-      'unmount insertion middle',
-      'unmount layout middle',
-      ...(gate('enableHiddenSubtreeInsertionEffectCleanup')
-        ? ['unmount insertion inner']
-        : []),
-      'unmount outer',
-      'unmount middle',
-    ]);
-  });
-
-  // @gate enableActivity
-  it('batches multiple attach and detach calls scheduled from an event handler', async () => {
-    function Child() {
-      useEffect(() => {
-        Scheduler.log('attach child');
-        return () => {
-          Scheduler.log('detach child');
-        };
-      }, []);
-      return 'child';
-    }
-
-    const offscreen = React.createRef(null);
-    function App() {
-      return (
-        <Activity ref={offscreen} mode="manual">
-          <Child />
-        </Activity>
-      );
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => {
-      root.render(<App />);
-    });
-
-    assertLog(['attach child']);
-
-    await act(() => {
-      const instance = offscreen.current;
-      // Detach then immediately attach the instance.
-      instance.detach();
-      instance.attach();
-    });
-
-    assertLog([]);
-
-    await act(() => {
-      const instance = offscreen.current;
-      instance.detach();
-    });
-
-    assertLog(['detach child']);
-
-    await act(() => {
-      const instance = offscreen.current;
-      // Attach then immediately detach.
-      instance.attach();
-      instance.detach();
-    });
-
-    assertLog([]);
-  });
-
-  // @gate enableActivity
-  it('batches multiple attach and detach calls scheduled from an effect', async () => {
-    function Child() {
-      useEffect(() => {
-        Scheduler.log('attach child');
-        return () => {
-          Scheduler.log('detach child');
-        };
-      }, []);
-      return 'child';
-    }
-
-    function App() {
-      const offscreen = useRef(null);
-      useLayoutEffect(() => {
-        const instance = offscreen.current;
-        // Detach then immediately attach the instance.
-        instance.detach();
-        instance.attach();
-      }, []);
-      return (
-        <Activity ref={offscreen} mode="manual">
-          <Child />
-        </Activity>
-      );
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => {
-      root.render(<App />);
-    });
-    assertLog(['attach child']);
+    assertLog(['Wrapper 1', 'A', 'C']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="C" />
+      </>,
+    );
   });
 });

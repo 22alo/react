@@ -30,18 +30,22 @@ type TextInstance = {
   hidden: boolean,
 };
 
+type ActivityInstance = {
+  children: Array<Instance | TextInstance | SuspenseInstance>,
+};
+
 type SuspenseInstance = {
   state: 'pending' | 'complete' | 'client-render',
   children: Array<Instance | TextInstance | SuspenseInstance>,
 };
 
 type Placeholder = {
-  parent: Instance | SuspenseInstance,
+  parent: Instance | Segment | SuspenseInstance,
   index: number,
 };
 
 type Segment = {
-  children: null | Instance | TextInstance | SuspenseInstance,
+  children: Array<Instance | TextInstance | SuspenseInstance>,
 };
 
 type Destination = {
@@ -51,6 +55,7 @@ type Destination = {
   stack: Array<Segment | Instance | SuspenseInstance>,
 };
 
+type ResumableState = null;
 type RenderState = null;
 type HoistableState = null;
 type PreambleState = null;
@@ -64,7 +69,7 @@ function write(destination: Destination, buffer: Uint8Array): void {
     return;
   }
   // We assume one chunk is one instance.
-  const instance = JSON.parse(Buffer.from((buffer: any)).toString('utf8'));
+  const instance = JSON.parse(Buffer.from(buffer as any).toString('utf8'));
   if (stack.length === 0) {
     destination.root = instance;
   } else {
@@ -74,6 +79,8 @@ function write(destination: Destination, buffer: Uint8Array): void {
   stack.push(instance);
 }
 
+// $FlowFixMe[prop-missing]
+// $FlowFixMe[incompatible-type]
 const ReactNoopServer = ReactFizzServer({
   scheduleMicrotask(callback: () => void) {
     callback();
@@ -94,7 +101,19 @@ const ReactNoopServer = ReactFizzServer({
   closeWithError(destination: Destination, error: mixed): void {},
   flushBuffered(destination: Destination): void {},
 
+  byteLengthOfChunk: null,
+
   getChildFormatContext(): null {
+    return null;
+  },
+  getSuspenseFallbackFormatContext(): null {
+    return null;
+  },
+  getSuspenseContentFormatContext(): null {
+    return null;
+  },
+
+  getViewTransitionFormatContext(): null {
     return null;
   },
 
@@ -147,7 +166,9 @@ const ReactNoopServer = ReactFizzServer({
 
   writeCompletedRoot(
     destination: Destination,
+    resumableState: ResumableState,
     renderState: RenderState,
+    isComplete: boolean,
   ): boolean {
     return true;
   },
@@ -156,6 +177,7 @@ const ReactNoopServer = ReactFizzServer({
     destination: Destination,
     renderState: RenderState,
     id: number,
+    // $FlowFixMe[incompatible-type]
   ): boolean {
     const parent = destination.stack[destination.stack.length - 1];
     destination.placeholders.set(id, {
@@ -164,44 +186,73 @@ const ReactNoopServer = ReactFizzServer({
     });
   },
 
+  pushStartActivityBoundary(
+    target: Array<Uint8Array>,
+    renderState: RenderState,
+  ): void {
+    const activityInstance: ActivityInstance = {
+      children: [],
+    };
+    target.push(Buffer.from(JSON.stringify(activityInstance), 'utf8'));
+  },
+
+  pushEndActivityBoundary(
+    target: Array<Uint8Array>,
+    renderState: RenderState,
+  ): void {
+    target.push(POP);
+  },
+
   writeStartCompletedSuspenseBoundary(
     destination: Destination,
     renderState: RenderState,
-    suspenseInstance: SuspenseInstance,
   ): boolean {
-    suspenseInstance.state = 'complete';
+    const suspenseInstance: SuspenseInstance = {
+      state: 'complete',
+      children: [],
+    };
     const parent = destination.stack[destination.stack.length - 1];
     parent.children.push(suspenseInstance);
     destination.stack.push(suspenseInstance);
+    return true;
   },
   writeStartPendingSuspenseBoundary(
     destination: Destination,
     renderState: RenderState,
-    suspenseInstance: SuspenseInstance,
   ): boolean {
-    suspenseInstance.state = 'pending';
+    const suspenseInstance: SuspenseInstance = {
+      state: 'pending',
+      children: [],
+    };
     const parent = destination.stack[destination.stack.length - 1];
     parent.children.push(suspenseInstance);
     destination.stack.push(suspenseInstance);
+    return true;
   },
   writeStartClientRenderedSuspenseBoundary(
     destination: Destination,
     renderState: RenderState,
-    suspenseInstance: SuspenseInstance,
   ): boolean {
-    suspenseInstance.state = 'client-render';
+    const suspenseInstance: SuspenseInstance = {
+      state: 'client-render',
+      children: [],
+    };
     const parent = destination.stack[destination.stack.length - 1];
     parent.children.push(suspenseInstance);
     destination.stack.push(suspenseInstance);
+    return true;
   },
   writeEndCompletedSuspenseBoundary(destination: Destination): boolean {
     destination.stack.pop();
+    return true;
   },
   writeEndPendingSuspenseBoundary(destination: Destination): boolean {
     destination.stack.pop();
+    return true;
   },
   writeEndClientRenderedSuspenseBoundary(destination: Destination): boolean {
     destination.stack.pop();
+    return true;
   },
 
   writeStartSegment(
@@ -210,7 +261,7 @@ const ReactNoopServer = ReactFizzServer({
     formatContext: null,
     id: number,
   ): boolean {
-    const segment = {
+    const segment: Segment = {
       children: [],
     };
     destination.segments.set(id, segment);
@@ -218,9 +269,11 @@ const ReactNoopServer = ReactFizzServer({
       throw new Error('Segments are only expected at the root of the stack.');
     }
     destination.stack.push(segment);
+    return true;
   },
   writeEndSegment(destination: Destination, formatContext: null): boolean {
     destination.stack.pop();
+    return true;
   },
 
   writeCompletedSegmentInstruction(
@@ -241,7 +294,10 @@ const ReactNoopServer = ReactFizzServer({
       0,
       ...segment.children,
     );
+    return true;
   },
+
+  writeSuspenseThrottleInstruction() {},
 
   writeCompletedBoundaryInstruction(
     destination: Destination,
@@ -255,6 +311,7 @@ const ReactNoopServer = ReactFizzServer({
     }
     boundary.children = segment.children;
     boundary.state = 'complete';
+    return true;
   },
 
   writeClientRenderBoundaryInstruction(
@@ -262,7 +319,9 @@ const ReactNoopServer = ReactFizzServer({
     renderState: RenderState,
     boundary: SuspenseInstance,
   ): boolean {
+    // $FlowFixMe[prop-missing]
     boundary.status = 'client-render';
+    return true;
   },
 
   writePreambleStart() {},
@@ -271,6 +330,12 @@ const ReactNoopServer = ReactFizzServer({
   writeHoistablesForBoundary() {},
   writePostamble() {},
   hoistHoistables(parent: HoistableState, child: HoistableState) {},
+  hasSuspenseyContent(
+    hoistableState: HoistableState,
+    flushingInShell: boolean,
+  ): boolean {
+    return false;
+  },
   createHoistableState(): HoistableState {
     return null;
   },
@@ -295,9 +360,12 @@ type Options = {
   onShellReady?: () => void,
   onAllReady?: () => void,
   onError?: (error: mixed) => ?string,
+  onBrowserBailout?: (error: mixed) => void,
 };
 
 function render(children: React$Element<any>, options?: Options): Destination {
+  // $FlowFixMe[prop-missing]
+  // $FlowFixMe[incompatible-type]
   const destination: Destination = {
     root: null,
     placeholders: new Map(),
@@ -308,15 +376,22 @@ function render(children: React$Element<any>, options?: Options): Destination {
     },
   };
   const request = ReactNoopServer.createRequest(
+    // $FlowFixMe[incompatible-type]
     children,
+    // $FlowFixMe[incompatible-type]
     null,
+    // $FlowFixMe[incompatible-type]
+    null,
+    // $FlowFixMe[incompatible-type]
     null,
     options ? options.progressiveChunkSize : undefined,
     options ? options.onError : undefined,
+    options ? options.onBrowserBailout : undefined,
     options ? options.onAllReady : undefined,
     options ? options.onShellReady : undefined,
   );
   ReactNoopServer.startWork(request);
+  // $FlowFixMe[incompatible-type]
   ReactNoopServer.startFlowing(request, destination);
   return destination;
 }

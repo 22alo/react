@@ -7,26 +7,16 @@
 
 // Imports are resolved statically by the closure compiler in release bundles
 // and by rollup in jest unit tests
-import {
-  clientRenderBoundary,
-  completeBoundaryWithStyles,
-  completeBoundary,
-  completeSegment,
-} from './fizz-instruction-set/ReactDOMFizzInstructionSetExternalRuntime';
-
-if (!window.$RC) {
-  // TODO: Eventually remove, we currently need to set these globals for
-  // compatibility with ReactDOMFizzInstructionSet
-  window.$RC = completeBoundary;
-  window.$RM = new Map();
-}
+import './fizz-instruction-set/ReactDOMFizzInstructionSetExternalRuntime';
+import {installSuspenseThrottle} from './fizz-instruction-set/ReactDOMFizzInstructionSetShared';
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 
 if (document.body != null) {
   if (document.readyState === 'loading') {
     installFizzInstrObserver(document.body);
   }
-  // $FlowFixMe[incompatible-cast]
-  handleExistingNodes((document.body: HTMLElement));
+  // $FlowFixMe[incompatible-type]
+  handleExistingNodes(document.body as HTMLElement);
 } else {
   // Document must be loading -- body may not exist yet if the fizz external
   // runtime is sent in <head> (e.g. as a preinit resource)
@@ -37,8 +27,8 @@ if (document.body != null) {
       if (document.readyState === 'loading') {
         installFizzInstrObserver(document.body);
       }
-      // $FlowFixMe[incompatible-cast]
-      handleExistingNodes((document.body: HTMLElement));
+      // $FlowFixMe[incompatible-type]
+      handleExistingNodes(document.body as HTMLElement);
 
       // We can call disconnect without takeRecord here,
       // since we only expect a single document.body
@@ -81,15 +71,15 @@ function installFizzInstrObserver(target: Node) {
 }
 
 function handleNode(node_: Node) {
-  // $FlowFixMe[incompatible-cast]
-  if (node_.nodeType !== 1 || !(node_: HTMLElement).dataset) {
+  // $FlowFixMe[incompatible-type]
+  if (node_.nodeType !== 1 || !(node_ as HTMLElement).dataset) {
     return;
   }
-  // $FlowFixMe[incompatible-cast]
-  const node = (node_: HTMLElement);
+  // $FlowFixMe[incompatible-type]
+  const node = node_ as HTMLElement;
   const dataset = node.dataset;
   if (dataset['rxi'] != null) {
-    clientRenderBoundary(
+    window['$RX'](
       dataset['bid'],
       dataset['dgst'],
       dataset['msg'],
@@ -99,17 +89,18 @@ function handleNode(node_: Node) {
     node.remove();
   } else if (dataset['rri'] != null) {
     // Convert styles here, since its type is Array<Array<string>>
-    completeBoundaryWithStyles(
-      dataset['bid'],
-      dataset['sid'],
-      JSON.parse(dataset['sty']),
-    );
+    window['$RR'](dataset['bid'], dataset['sid'], JSON.parse(dataset['sty']));
     node.remove();
   } else if (dataset['rci'] != null) {
-    completeBoundary(dataset['bid'], dataset['sid']);
+    window['$RC'](dataset['bid'], dataset['sid']);
     node.remove();
   } else if (dataset['rsi'] != null) {
-    completeSegment(dataset['sid'], dataset['pid']);
+    window['$RS'](dataset['sid'], dataset['pid']);
+    node.remove();
+  } else if (enableSuspenseThrottleConfig && dataset['rti'] != null) {
+    // Upgrade the runtime to use the server's `unstable_suspenseThrottle`.
+    window['$RG'] = +dataset['thg'];
+    installSuspenseThrottle();
     node.remove();
   }
 }

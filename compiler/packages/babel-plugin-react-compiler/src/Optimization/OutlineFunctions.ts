@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import {OPT_OUT_DIRECTIVES} from '../Entrypoint';
 import {HIRFunction, IdentifierId} from '../HIR';
 
 export function outlineFunctions(
@@ -19,12 +20,18 @@ export function outlineFunctions(
         value.kind === 'FunctionExpression' ||
         value.kind === 'ObjectMethod'
       ) {
+        if (
+          value.loweredFunc.func.directives.some(directive =>
+            OPT_OUT_DIRECTIVES.has(directive),
+          )
+        ) {
+          continue;
+        }
         // Recurse in case there are inner functions which can be outlined
         outlineFunctions(value.loweredFunc.func, fbtOperands);
       }
       if (
         value.kind === 'FunctionExpression' &&
-        value.loweredFunc.dependencies.length === 0 &&
         value.loweredFunc.func.context.length === 0 &&
         // TODO: handle outlining named functions
         value.loweredFunc.func.id === null &&
@@ -32,7 +39,9 @@ export function outlineFunctions(
       ) {
         const loweredFunc = value.loweredFunc.func;
 
-        const id = fn.env.generateGloballyUniqueIdentifierName(loweredFunc.id);
+        const id = fn.env.generateGloballyUniqueIdentifierName(
+          loweredFunc.id ?? loweredFunc.nameHint,
+        );
         loweredFunc.id = id.value;
 
         fn.env.outlineFunction(loweredFunc, null);

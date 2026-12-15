@@ -52,13 +52,10 @@ describe('ReactDOMRoot', () => {
     const callback = jest.fn();
     const root = ReactDOMClient.createRoot(container);
     root.render(<div>Hi</div>, callback);
-    assertConsoleErrorDev(
-      [
-        'does not support the second callback argument. ' +
-          'To execute a side effect after rendering, declare it in a component body with useEffect().',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'does not support the second callback argument. ' +
+        'To execute a side effect after rendering, declare it in a component body with useEffect().',
+    ]);
     await waitForAll([]);
     expect(callback).not.toHaveBeenCalled();
   });
@@ -70,15 +67,10 @@ describe('ReactDOMRoot', () => {
 
     const root = ReactDOMClient.createRoot(container);
     root.render(<App />, {});
-    assertConsoleErrorDev(
-      [
-        'You passed a second argument to root.render(...) but it only accepts ' +
-          'one argument.',
-      ],
-      {
-        withoutStack: true,
-      },
-    );
+    assertConsoleErrorDev([
+      'You passed a second argument to root.render(...) but it only accepts ' +
+        'one argument.',
+    ]);
   });
 
   it('warn if a container is passed to root.render(...)', async () => {
@@ -88,16 +80,11 @@ describe('ReactDOMRoot', () => {
 
     const root = ReactDOMClient.createRoot(container);
     root.render(<App />, container);
-    assertConsoleErrorDev(
-      [
-        'You passed a container to the second argument of root.render(...). ' +
-          "You don't need to pass it again since you already passed it to create " +
-          'the root.',
-      ],
-      {
-        withoutStack: true,
-      },
-    );
+    assertConsoleErrorDev([
+      'You passed a container to the second argument of root.render(...). ' +
+        "You don't need to pass it again since you already passed it to create " +
+        'the root.',
+    ]);
   });
 
   it('warns if a callback parameter is provided to unmount', async () => {
@@ -105,13 +92,10 @@ describe('ReactDOMRoot', () => {
     const root = ReactDOMClient.createRoot(container);
     root.render(<div>Hi</div>);
     root.unmount(callback);
-    assertConsoleErrorDev(
-      [
-        'does not support a callback argument. ' +
-          'To execute a side effect after rendering, declare it in a component body with useEffect().',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'does not support a callback argument. ' +
+        'To execute a side effect after rendering, declare it in a component body with useEffect().',
+    ]);
     await waitForAll([]);
     expect(callback).not.toHaveBeenCalled();
   });
@@ -164,28 +148,26 @@ describe('ReactDOMRoot', () => {
       </div>,
     );
     await waitForAll([]);
-    assertConsoleErrorDev(
-      [
-        "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. " +
-          "This won't be patched up. This can happen if a SSR-ed Client Component used:\n" +
-          '\n' +
-          "- A server/client branch `if (typeof window !== 'undefined')`.\n" +
-          "- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n" +
-          "- Date formatting in a user's locale which doesn't match the server.\n" +
-          '- External changing data without sending a snapshot of it along with the HTML.\n' +
-          '- Invalid HTML tag nesting.\n' +
-          '\n' +
-          'It can also happen if the client has a browser extension installed which messes with the HTML before React loaded.\n' +
-          '\n' +
-          'https://react.dev/link/hydration-mismatch\n' +
-          '\n' +
-          '  <div>\n' +
-          '    <span\n' +
-          '-     className="extra"\n' +
-          '    >\n',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. " +
+        "This won't be patched up. This can happen if a SSR-ed Client Component used:\n" +
+        '\n' +
+        "- A server/client branch `if (typeof window !== 'undefined')`.\n" +
+        "- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n" +
+        "- Date formatting in a user's locale which doesn't match the server.\n" +
+        '- External changing data without sending a snapshot of it along with the HTML.\n' +
+        '- Invalid HTML tag nesting.\n' +
+        '\n' +
+        'It can also happen if the client has a browser extension installed which messes with the HTML before React loaded.\n' +
+        '\n' +
+        'https://react.dev/link/hydration-mismatch\n' +
+        '\n' +
+        '  <div>\n' +
+        '    <span\n' +
+        '-     className="extra"\n' +
+        '    >\n' +
+        '\n    in span (at **)',
+    ]);
   });
 
   it('clears existing children', async () => {
@@ -218,14 +200,11 @@ describe('ReactDOMRoot', () => {
   it('warns when creating two roots managing the same container', () => {
     ReactDOMClient.createRoot(container);
     ReactDOMClient.createRoot(container);
-    assertConsoleErrorDev(
-      [
-        'You are calling ReactDOMClient.createRoot() on a container that ' +
-          'has already been passed to createRoot() before. Instead, call ' +
-          'root.render() on the existing root instead if you want to update it.',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'You are calling ReactDOMClient.createRoot() on a container that ' +
+        'has already been passed to createRoot() before. Instead, call ' +
+        'root.render() on the existing root instead if you want to update it.',
+    ]);
   });
 
   it('does not warn when creating second root after first one is unmounted', async () => {
@@ -413,15 +392,65 @@ describe('ReactDOMRoot', () => {
     );
   });
 
+  // @gate !disableCommentsAsDOMContainers
+  it('renders at a comment node', async () => {
+    // This is an old feature used by www. Disabled in the open source build.
+    const containerDiv = document.createElement('div');
+    containerDiv.innerHTML = 'A<!-- react-mount-point-unstable -->B';
+    const mountPoint = containerDiv.childNodes[1];
+    expect(mountPoint.nodeType).toBe(Node.COMMENT_NODE);
+
+    function Char(props) {
+      return props.children;
+    }
+    function list(chars) {
+      return chars.split('').map(c => <Char key={c}>{c}</Char>);
+    }
+
+    // The trailing "B" shows that children go before the comment, not at the
+    // end of its parent.
+    const root = ReactDOMClient.createRoot(mountPoint);
+    await act(() => {
+      root.render(list('aeiou'));
+    });
+    expect(containerDiv.innerHTML).toBe(
+      'Aaeiou<!-- react-mount-point-unstable -->B',
+    );
+
+    // Inserts y before e, moves a to the end, and removes i, o and u.
+    await act(() => {
+      root.render(list('yea'));
+    });
+    expect(containerDiv.innerHTML).toBe(
+      'Ayea<!-- react-mount-point-unstable -->B',
+    );
+
+    await act(() => {
+      root.render(list(''));
+    });
+    expect(containerDiv.innerHTML).toBe(
+      'A<!-- react-mount-point-unstable -->B',
+    );
+
+    await act(() => {
+      root.render(list('ab'));
+    });
+    expect(containerDiv.innerHTML).toBe(
+      'Aab<!-- react-mount-point-unstable -->B',
+    );
+
+    root.unmount();
+    expect(containerDiv.innerHTML).toBe(
+      'A<!-- react-mount-point-unstable -->B',
+    );
+  });
+
   it('warn if no children passed to hydrateRoot', async () => {
     ReactDOMClient.hydrateRoot(container);
-    assertConsoleErrorDev(
-      [
-        'Must provide initial children as second argument to hydrateRoot. ' +
-          'Example usage: hydrateRoot(domContainer, <App />)',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Must provide initial children as second argument to hydrateRoot. ' +
+        'Example usage: hydrateRoot(domContainer, <App />)',
+    ]);
   });
 
   it('warn if JSX passed to createRoot', async () => {
@@ -430,18 +459,13 @@ describe('ReactDOMRoot', () => {
     }
 
     ReactDOMClient.createRoot(container, <App />);
-    assertConsoleErrorDev(
-      [
-        'You passed a JSX element to createRoot. You probably meant to call root.render instead. ' +
-          'Example usage:\n' +
-          '\n' +
-          '  let root = createRoot(domContainer);\n' +
-          '  root.render(<App />);',
-      ],
-      {
-        withoutStack: true,
-      },
-    );
+    assertConsoleErrorDev([
+      'You passed a JSX element to createRoot. You probably meant to call root.render instead. ' +
+        'Example usage:\n' +
+        '\n' +
+        '  let root = createRoot(domContainer);\n' +
+        '  root.render(<App />);',
+    ]);
   });
 
   it('warns when given a function', () => {
@@ -454,15 +478,12 @@ describe('ReactDOMRoot', () => {
     ReactDOM.flushSync(() => {
       root.render(Component);
     });
-    assertConsoleErrorDev(
-      [
-        'Functions are not valid as a React child. ' +
-          'This may happen if you return Component instead of <Component /> from render. ' +
-          'Or maybe you meant to call this function rather than return it.\n' +
-          '  root.render(Component)',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Functions are not valid as a React child. ' +
+        'This may happen if you return Component instead of <Component /> from render. ' +
+        'Or maybe you meant to call this function rather than return it.\n' +
+        '  root.render(Component)',
+    ]);
   });
 
   it('warns when given a symbol', () => {
@@ -471,12 +492,9 @@ describe('ReactDOMRoot', () => {
     ReactDOM.flushSync(() => {
       root.render(Symbol('foo'));
     });
-    assertConsoleErrorDev(
-      [
-        'Symbols are not valid as a React child.\n' +
-          '  root.render(Symbol(foo))',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Symbols are not valid as a React child.\n' +
+        '  root.render(Symbol(foo))',
+    ]);
   });
 });

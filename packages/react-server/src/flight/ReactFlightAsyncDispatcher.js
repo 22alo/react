@@ -9,7 +9,9 @@
 
 import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
 
-import {resolveRequest, getCache} from '../ReactFlightServer';
+import {enableFlightLedgers} from 'shared/ReactFeatureFlags';
+
+import {resolveRequest, getCache, addToLedger} from '../ReactFlightServer';
 import {resolveOwner} from './ReactFlightCurrentOwner';
 
 function resolveCache(): Map<Function, mixed> {
@@ -20,10 +22,10 @@ function resolveCache(): Map<Function, mixed> {
   return new Map();
 }
 
-export const DefaultAsyncDispatcher: AsyncDispatcher = ({
+export const DefaultAsyncDispatcher: AsyncDispatcher = {
   getCacheForType<T>(resourceType: () => T): T {
     const cache = resolveCache();
-    let entry: T | void = (cache.get(resourceType): any);
+    let entry: T | void = cache.get(resourceType) as any;
     if (entry === undefined) {
       entry = resourceType();
       // TODO: Warn if undefined?
@@ -31,7 +33,19 @@ export const DefaultAsyncDispatcher: AsyncDispatcher = ({
     }
     return entry;
   },
-}: any);
+  cacheSignal(): null | AbortSignal {
+    const request = resolveRequest();
+    if (request) {
+      return request.cacheController.signal;
+    }
+    return null;
+  },
+  units: null,
+} as any;
+
+if (enableFlightLedgers) {
+  DefaultAsyncDispatcher.addToLedger = addToLedger;
+}
 
 if (__DEV__) {
   DefaultAsyncDispatcher.getOwner = resolveOwner;

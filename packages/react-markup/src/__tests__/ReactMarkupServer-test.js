@@ -138,7 +138,7 @@ if (!__EXPERIMENTAL__) {
         await ReactMarkup.experimental_renderToHTML(
           React.createElement(Component),
         );
-      }).rejects.toThrowError(
+      }).rejects.toThrow(
         __DEV__
           ? `Event handlers cannot be passed to Client Component props.\n` +
               '  <div onClick={function onClick}>\n' +
@@ -269,9 +269,7 @@ if (!__EXPERIMENTAL__) {
           : '\n    in div (at **)' + '\n    in div (at **)',
       );
       expect(normalizeCodeLocInfo(caughtErrors[0].ownerStack)).toBe(
-        __DEV__ && gate(flags => flags.enableOwnerStacks)
-          ? '\n    in Bar (at **)' + '\n    in Foo (at **)'
-          : null,
+        __DEV__ ? '\n    in Bar (at **)' + '\n    in Foo (at **)' : null,
       );
     });
   });

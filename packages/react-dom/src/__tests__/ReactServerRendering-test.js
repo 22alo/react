@@ -147,7 +147,7 @@ describe('ReactDOMServer', () => {
     it('should throw with silly args', () => {
       expect(
         ReactDOMServer.renderToString.bind(ReactDOMServer, {x: 123}),
-      ).toThrowError(
+      ).toThrow(
         'Objects are not valid as a React child (found: object with keys {x})',
       );
     });
@@ -155,7 +155,7 @@ describe('ReactDOMServer', () => {
     it('should throw prop mapping error for an <iframe /> with invalid props', () => {
       expect(() => {
         ReactDOMServer.renderToString(<iframe style="border:none;" />);
-      }).toThrowError(
+      }).toThrow(
         'The `style` prop expects a mapping from style properties to values, not ' +
           "a string. For example, style={{marginRight: spacing + 'em'}} when using JSX.",
       );
@@ -290,7 +290,7 @@ describe('ReactDOMServer', () => {
     it('should throw with silly args', () => {
       expect(
         ReactDOMServer.renderToStaticMarkup.bind(ReactDOMServer, {x: 123}),
-      ).toThrowError(
+      ).toThrow(
         'Objects are not valid as a React child (found: object with keys {x})',
       );
     });
@@ -606,16 +606,13 @@ describe('ReactDOMServer', () => {
 
     ReactDOMServer.renderToString(<Foo />);
     jest.runOnlyPendingTimers();
-    assertConsoleErrorDev(
-      [
-        'Can only update a mounting component. ' +
-          'This usually means you called setState() outside componentWillMount() on the server. ' +
-          'This is a no-op.\n' +
-          '\n' +
-          'Please check the code for the Foo component.',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Can only update a mounting component. ' +
+        'This usually means you called setState() outside componentWillMount() on the server. ' +
+        'This is a no-op.\n' +
+        '\n' +
+        'Please check the code for the Foo component.',
+    ]);
 
     const markup = ReactDOMServer.renderToStaticMarkup(<Foo />);
     expect(markup).toBe('<div>hello</div>');
@@ -639,16 +636,13 @@ describe('ReactDOMServer', () => {
 
     ReactDOMServer.renderToString(<Baz />);
     jest.runOnlyPendingTimers();
-    assertConsoleErrorDev(
-      [
-        'Can only update a mounting component. ' +
-          'This usually means you called forceUpdate() outside componentWillMount() on the server. ' +
-          'This is a no-op.\n' +
-          '\n' +
-          'Please check the code for the Baz component.',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'Can only update a mounting component. ' +
+        'This usually means you called forceUpdate() outside componentWillMount() on the server. ' +
+        'This is a no-op.\n' +
+        '\n' +
+        'Please check the code for the Baz component.',
+    ]);
     const markup = ReactDOMServer.renderToStaticMarkup(<Baz />);
     expect(markup).toBe('<div></div>');
   });
@@ -721,7 +715,7 @@ describe('ReactDOMServer', () => {
             <span key={2} />
           </Wrapper>,
         );
-      }).toThrowError(/Cannot assign to read only property.*/);
+      }).toThrow(/Cannot assign to read only property.*/);
     } else {
       expect(
         ReactDOMServer.renderToStaticMarkup(
@@ -758,20 +752,12 @@ describe('ReactDOMServer', () => {
       '<inPUT /> is using incorrect casing. ' +
         'Use PascalCase for React components, ' +
         'or lowercase for HTML elements.\n' +
-        '    in inPUT (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in div (at **)'),
+        '    in inPUT (at **)',
       // linearGradient doesn't warn
       '<iFrame /> is using incorrect casing. ' +
         'Use PascalCase for React components, ' +
         'or lowercase for HTML elements.\n' +
-        '    in iFrame (at **)' +
-        (gate('enableOwnerStacks')
-          ? ''
-          : '\n    in foreignObject (at **)' +
-            '\n    in g (at **)' +
-            '\n    in CompositeG (at **)' +
-            '\n    in svg (at **)' +
-            '\n    in div (at **)'),
+        '    in iFrame (at **)',
     ]);
   });
 
@@ -869,30 +855,14 @@ describe('ReactDOMServer', () => {
     ReactDOMServer.renderToString(<App />);
     assertConsoleErrorDev([
       'Invalid ARIA attribute `ariaTypo`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in span (at **)\n' +
-            '    in B (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in App (at **)'
-          : '    in span (at **)\n' +
-            '    in b (at **)\n' +
-            '    in C (at **)\n' +
-            '    in font (at **)\n' +
-            '    in B (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in span (at **)\n' +
-            '    in div (at **)\n' +
-            '    in App (at **)'),
+        '    in span (at **)\n' +
+        '    in B (at **)\n' +
+        '    in Child (at **)\n' +
+        '    in App (at **)',
       'Invalid ARIA attribute `ariaTypo2`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in span (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in App (at **)'
-          : '    in span (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in span (at **)\n' +
-            '    in div (at **)\n' +
-            '    in App (at **)'),
+        '    in span (at **)\n' +
+        '    in Child (at **)\n' +
+        '    in App (at **)',
     ]);
   });
 
@@ -929,51 +899,33 @@ describe('ReactDOMServer', () => {
     assertConsoleErrorDev([
       // ReactDOMServer(App > div > span)
       'Invalid ARIA attribute `ariaTypo`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in span (at **)\n' + '    in App (at **)'
-          : '    in span (at **)\n' +
-            '    in div (at **)\n' +
-            '    in App (at **)'),
+        '    in span (at **)\n' +
+        '    in App (at **)',
       // ReactDOMServer(App > div > Child) >>> ReactDOMServer(App2) >>> ReactDOMServer(blink)
       'Invalid ARIA attribute `ariaTypo2`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in blink (at **)\n' +
-            '    in App2 (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in App (at **)'
-          : '    in blink (at **)'),
+        '    in blink (at **)\n' +
+        '    in App2 (at **)\n' +
+        '    in Child (at **)\n' +
+        '    in App (at **)',
       // ReactDOMServer(App > div > Child) >>> ReactDOMServer(App2 > Child2 > span)
       'Invalid ARIA attribute `ariaTypo3`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in span (at **)\n' +
-            '    in Child2 (at **)\n' +
-            '    in App2 (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in App (at **)'
-          : '    in span (at **)\n' +
-            '    in Child2 (at **)\n' +
-            '    in App2 (at **)'),
+        '    in span (at **)\n' +
+        '    in Child2 (at **)\n' +
+        '    in App2 (at **)\n' +
+        '    in Child (at **)\n' +
+        '    in App (at **)',
       // ReactDOMServer(App > div > Child > span)
       'Invalid ARIA attribute `ariaTypo4`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in span (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in App (at **)'
-          : '    in span (at **)\n' +
-            '    in Child (at **)\n' +
-            '    in div (at **)\n' +
-            '    in App (at **)'),
+        '    in span (at **)\n' +
+        '    in Child (at **)\n' +
+        '    in App (at **)',
       // ReactDOMServer(App > div > font)
       'Invalid ARIA attribute `ariaTypo5`. ARIA attributes follow the pattern aria-* and must be lowercase.\n' +
-        (gate(flags => flags.enableOwnerStacks)
-          ? '    in font (at **)\n' + '    in App (at **)'
-          : '    in font (at **)\n' +
-            '    in div (at **)\n' +
-            '    in App (at **)'),
+        '    in font (at **)\n' +
+        '    in App (at **)',
     ]);
   });
 
-  // @gate enableRenderableContext || !__DEV__
   it('should warn if an invalid contextType is defined', () => {
     const Context = React.createContext();
     class ComponentA extends React.Component {
@@ -1014,13 +966,13 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
   });
 
   it('should warn when class contextType is undefined', () => {
     class Foo extends React.Component {
       // This commonly happens with circular deps
-      // https://github.com/facebook/react/issues/13969
+      // https://github.com/react/react/issues/13969
       static contextType = undefined;
       render() {
         return this.context.hello.world;
@@ -1029,7 +981,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +
@@ -1055,7 +1007,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'hello' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'hello')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +
@@ -1074,7 +1026,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +

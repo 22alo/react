@@ -18,7 +18,7 @@ export function injectInternals(internals: Object): boolean {
   if (hook.isDisabled) {
     // This isn't a real property on the hook, but it can be set to opt out
     // of DevTools integration and associated warnings and logs.
-    // https://github.com/facebook/react/issues/3877
+    // https://github.com/react/react/issues/3877
     return true;
   }
   if (!hook.supportsFlight) {
@@ -30,7 +30,7 @@ export function injectInternals(internals: Object): boolean {
   } catch (err) {
     // Catch all errors because it is unsafe to throw during initialization.
     if (__DEV__) {
-      console.error('React instrumentation encountered an error: %s.', err);
+      console.error('React instrumentation encountered an error: %o.', err);
     }
   }
   if (hook.checkDCE) {

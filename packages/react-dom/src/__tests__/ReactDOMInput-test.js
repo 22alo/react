@@ -16,7 +16,6 @@ function emptyFunction() {}
 
 describe('ReactDOMInput', () => {
   let React;
-  let ReactDOM;
   let ReactDOMClient;
   let ReactDOMServer;
   let Scheduler;
@@ -92,7 +91,6 @@ describe('ReactDOMInput', () => {
     ).set;
 
     React = require('react');
-    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     ReactDOMServer = require('react-dom/server');
     Scheduler = require('scheduler');
@@ -762,7 +760,7 @@ describe('ReactDOMInput', () => {
       await act(() => {
         root.render(<input defaultValue={new TemporalLike()} type="date" />);
       });
-    }).rejects.toThrowError(new TypeError('prod message'));
+    }).rejects.toThrow(new TypeError('prod message'));
     assertConsoleErrorDev([
       'Form field values (value, checked, defaultValue, or defaultChecked props) must be ' +
         'strings, not TemporalLike. This value must be coerced to a string before using it here.\n' +
@@ -788,7 +786,7 @@ describe('ReactDOMInput', () => {
       await act(() => {
         root.render(<input defaultValue={new TemporalLike()} type="text" />);
       });
-    }).rejects.toThrowError(new TypeError('prod message'));
+    }).rejects.toThrow(new TypeError('prod message'));
     assertConsoleErrorDev([
       'Form field values (value, checked, defaultValue, or defaultChecked props) must be ' +
         'strings, not TemporalLike. This value must be coerced to a string before using it here.\n' +
@@ -816,7 +814,7 @@ describe('ReactDOMInput', () => {
           <input value={new TemporalLike()} type="date" onChange={() => {}} />,
         );
       });
-    }).rejects.toThrowError(new TypeError('prod message'));
+    }).rejects.toThrow(new TypeError('prod message'));
     assertConsoleErrorDev([
       'Form field values (value, checked, defaultValue, or defaultChecked props) must be ' +
         'strings, not TemporalLike. This value must be coerced to a string before using it here.\n' +
@@ -844,7 +842,7 @@ describe('ReactDOMInput', () => {
           <input value={new TemporalLike()} type="text" onChange={() => {}} />,
         );
       });
-    }).rejects.toThrowError(new TypeError('prod message'));
+    }).rejects.toThrow(new TypeError('prod message'));
     assertConsoleErrorDev([
       'Form field values (value, checked, defaultValue, or defaultChecked props) must be ' +
         'strings, not TemporalLike. This value must be coerced to a string before using it here.\n' +
@@ -1035,9 +1033,6 @@ describe('ReactDOMInput', () => {
       expect(node.value).toBe('0.0');
       expect(node.hasAttribute('value')).toBe(false);
     } else {
-      dispatchEventOnNode(node, 'blur');
-      dispatchEventOnNode(node, 'focusout');
-
       expect(node.value).toBe('0.0');
       expect(node.getAttribute('value')).toBe('0.0');
     }
@@ -1190,7 +1185,7 @@ describe('ReactDOMInput', () => {
     container.firstChild.reset();
     // Note: I don't know if we want to always support this.
     // But it's current behavior so worth being intentional if we break it.
-    // https://github.com/facebook/react/issues/4618
+    // https://github.com/react/react/issues/4618
     expect(inputRef.current.value).toBe('default2');
     expect(isValueDirty(inputRef.current)).toBe(false);
   });
@@ -1536,10 +1531,14 @@ describe('ReactDOMInput', () => {
       ReactDOMClient.hydrateRoot(container, <App />);
     });
 
-    // Currently, we don't fire onChange when hydrating
-    assertLog([]);
-    // Strangely, we leave `b` checked even though we rendered A with
-    // checked={true} and B with checked={false}. Arguably this is a bug.
+    if (gate(flags => flags.enableHydrationChangeEvent)) {
+      // We replayed the click since the value changed before hydration.
+      assertLog(['click b']);
+    } else {
+      assertLog([]);
+      // Strangely, we leave `b` checked even though we rendered A with
+      // checked={true} and B with checked={false}. Arguably this is a bug.
+    }
     expect(a.checked).toBe(false);
     expect(b.checked).toBe(true);
     expect(c.checked).toBe(false);
@@ -1554,22 +1553,35 @@ describe('ReactDOMInput', () => {
       dispatchEventOnNode(c, 'click');
     });
 
-    // then since C's onClick doesn't set state, A becomes rechecked.
     assertLog(['click c']);
-    expect(a.checked).toBe(true);
-    expect(b.checked).toBe(false);
-    expect(c.checked).toBe(false);
+    if (gate(flags => flags.enableHydrationChangeEvent)) {
+      // then since C's onClick doesn't set state, B becomes rechecked.
+      expect(a.checked).toBe(false);
+      expect(b.checked).toBe(true);
+      expect(c.checked).toBe(false);
+    } else {
+      // then since C's onClick doesn't set state, A becomes rechecked
+      // since in this branch we didn't replay to select B.
+      expect(a.checked).toBe(true);
+      expect(b.checked).toBe(false);
+      expect(c.checked).toBe(false);
+    }
     expect(isCheckedDirty(a)).toBe(true);
     expect(isCheckedDirty(b)).toBe(true);
     expect(isCheckedDirty(c)).toBe(true);
     assertInputTrackingIsCurrent(container);
 
-    // And we can also change to B properly after hydration.
     await act(async () => {
       setUntrackedChecked.call(b, true);
       dispatchEventOnNode(b, 'click');
     });
-    assertLog(['click b']);
+    if (gate(flags => flags.enableHydrationChangeEvent)) {
+      // Since we already had this selected, this doesn't trigger a change again.
+      assertLog([]);
+    } else {
+      // And we can also change to B properly after hydration.
+      assertLog(['click b']);
+    }
     expect(a.checked).toBe(false);
     expect(b.checked).toBe(true);
     expect(c.checked).toBe(false);
@@ -1628,8 +1640,12 @@ describe('ReactDOMInput', () => {
       ReactDOMClient.hydrateRoot(container, <App />);
     });
 
-    // Currently, we don't fire onChange when hydrating
-    assertLog([]);
+    if (gate(flags => flags.enableHydrationChangeEvent)) {
+      // We replayed the click since the value changed before hydration.
+      assertLog(['click b']);
+    } else {
+      assertLog([]);
+    }
     expect(a.checked).toBe(false);
     expect(b.checked).toBe(true);
     expect(c.checked).toBe(false);
@@ -1762,8 +1778,7 @@ describe('ReactDOMInput', () => {
     assertInputTrackingIsCurrent(container);
   });
 
-  // @gate !disableLegacyMode
-  it('should control radio buttons if the tree updates during render in legacy mode', async () => {
+  it('should control radio buttons if the tree updates during render across roots', async () => {
     container.remove();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -1786,7 +1801,7 @@ describe('ReactDOMInput', () => {
         sharedParent.appendChild(container2);
       }
       componentDidMount() {
-        ReactDOM.render(<ComponentB />, container2);
+        ReactDOMClient.createRoot(container2).render(<ComponentB />);
       }
       render() {
         return (
@@ -1821,7 +1836,10 @@ describe('ReactDOMInput', () => {
       }
     }
 
-    ReactDOM.render(<ComponentA />, container1);
+    const root1 = ReactDOMClient.createRoot(container1);
+    await act(() => {
+      root1.render(<ComponentA />);
+    });
 
     expect(aNode.checked).toBe(false);
     expect(bNode.checked).toBe(true);
@@ -1836,7 +1854,14 @@ describe('ReactDOMInput', () => {
     setUntrackedChecked.call(bNode, false);
 
     // Now let's run the actual ReactDOMInput change event handler
-    dispatchEventOnNode(aNode, 'click');
+    await act(() => {
+      dispatchEventOnNode(aNode, 'click');
+      // The update appends container2 to the shared parent before the
+      // restore runs, at the end of the event.
+      expect(container2.parentNode).toBe(sharedParent);
+      expect(aNode.checked).toBe(false);
+      expect(bNode.checked).toBe(true);
+    });
 
     // The original state should have been restored
     expect(aNode.checked).toBe(false);
@@ -2597,7 +2622,7 @@ describe('ReactDOMInput', () => {
         'node.type = "date"',
         // value must be assigned before defaultValue. This fixes an issue where the
         // visually displayed value of date inputs disappears on mobile Safari and Chrome:
-        // https://github.com/facebook/react/issues/7233
+        // https://github.com/react/react/issues/7233
         'node.value = "1980-01-01"',
         'node.defaultValue = "1980-01-01"',
       ]);
@@ -2643,7 +2668,7 @@ describe('ReactDOMInput', () => {
       }
     });
 
-    it('does not set the value attribute on number inputs if focused', async () => {
+    it('sets the value attribute on number inputs even when focused', async () => {
       const Input = getTestInput();
       await act(() => {
         root.render(<Input type="number" value="1" />);
@@ -2660,7 +2685,7 @@ describe('ReactDOMInput', () => {
       if (disableInputAttributeSyncing) {
         expect(node.hasAttribute('value')).toBe(false);
       } else {
-        expect(node.getAttribute('value')).toBe('1');
+        expect(node.getAttribute('value')).toBe('2');
       }
     });
 

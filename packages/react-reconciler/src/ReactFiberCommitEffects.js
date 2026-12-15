@@ -7,26 +7,30 @@
  * @flow
  */
 
+import type {
+  ViewTransitionProps,
+  ProfilerProps,
+  ProfilerPhase,
+} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
 import type {UpdateQueue} from './ReactFiberClassUpdateQueue';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 import type {HookFlags} from './ReactHookEffectTags';
-import {
-  getViewTransitionName,
-  type ViewTransitionState,
-  type ViewTransitionProps,
-} from './ReactFiberViewTransitionComponent';
+import type {FragmentInstanceType} from './ReactFiberConfig';
+import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
+
+import {getViewTransitionName} from './ReactFiberViewTransitionComponent';
 
 import {
   enableProfilerTimer,
   enableProfilerCommitHooks,
   enableProfilerNestedUpdatePhase,
   enableSchedulingProfiler,
-  enableUseResourceEffectHook,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 import {
   ClassComponent,
+  Fragment,
   HostComponent,
   HostHoistable,
   HostSingleton,
@@ -48,6 +52,7 @@ import {
 import {
   getPublicInstance,
   createViewTransitionInstance,
+  createFragmentInstance,
 } from './ReactFiberConfig';
 import {
   captureCommitPhaseError,
@@ -58,7 +63,6 @@ import {
   Layout as HookLayout,
   Insertion as HookInsertion,
   Passive as HookPassive,
-  HasEffect as HookHasEffect,
 } from './ReactHookEffectTags';
 import {didWarnAboutReassigningProps} from './ReactFiberBeginWork';
 import {
@@ -80,10 +84,6 @@ import {
 } from './ReactFiberCallUserSpace';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
-import {
-  ResourceEffectIdentityKind,
-  ResourceEffectUpdateKind,
-} from './ReactFiberHooks';
 
 function shouldProfile(current: Fiber): boolean {
   return (
@@ -143,7 +143,7 @@ export function commitHookEffectListMount(
 ) {
   try {
     const updateQueue: FunctionComponentUpdateQueue | null =
-      (finishedWork.updateQueue: any);
+      finishedWork.updateQueue as any;
     const lastEffect = updateQueue !== null ? updateQueue.lastEffect : null;
     if (lastEffect !== null) {
       const firstEffect = lastEffect.next;
@@ -160,90 +160,19 @@ export function commitHookEffectListMount(
 
           // Mount
           let destroy;
-          if (enableUseResourceEffectHook) {
-            if (effect.resourceKind === ResourceEffectIdentityKind) {
-              if (__DEV__) {
-                effect.inst.resource = runWithFiberInDEV(
-                  finishedWork,
-                  callCreateInDEV,
-                  effect,
-                );
-                if (effect.inst.resource == null) {
-                  console.error(
-                    'useResourceEffect must provide a callback which returns a resource. ' +
-                      'If a managed resource is not needed here, use useEffect. Received %s',
-                    effect.inst.resource,
-                  );
-                }
-              } else {
-                effect.inst.resource = effect.create();
-              }
-              destroy = effect.inst.destroy;
-            }
-            if (effect.resourceKind === ResourceEffectUpdateKind) {
-              if (
-                // We don't want to fire updates on remount during Activity
-                (flags & HookHasEffect) > 0 &&
-                typeof effect.update === 'function' &&
-                effect.inst.resource != null
-              ) {
-                // TODO(@poteto) what about multiple updates?
-                if (__DEV__) {
-                  runWithFiberInDEV(finishedWork, callCreateInDEV, effect);
-                } else {
-                  effect.update(effect.inst.resource);
-                }
-              }
-            }
-          }
           if (__DEV__) {
             if ((flags & HookInsertion) !== NoHookEffect) {
               setIsRunningInsertionEffect(true);
             }
-            if (enableUseResourceEffectHook) {
-              if (effect.resourceKind == null) {
-                destroy = runWithFiberInDEV(
-                  finishedWork,
-                  callCreateInDEV,
-                  effect,
-                );
-              }
-            } else {
-              destroy = runWithFiberInDEV(
-                finishedWork,
-                callCreateInDEV,
-                effect,
-              );
-            }
+            destroy = runWithFiberInDEV(finishedWork, callCreateInDEV, effect);
             if ((flags & HookInsertion) !== NoHookEffect) {
               setIsRunningInsertionEffect(false);
             }
           } else {
-            if (enableUseResourceEffectHook) {
-              if (effect.resourceKind == null) {
-                const create = effect.create;
-                const inst = effect.inst;
-                destroy = create();
-                inst.destroy = destroy;
-              }
-            } else {
-              if (effect.resourceKind != null) {
-                if (__DEV__) {
-                  console.error(
-                    'Expected only SimpleEffects when enableUseResourceEffectHook is disabled, ' +
-                      'got %s',
-                    effect.resourceKind,
-                  );
-                }
-              }
-              const create = effect.create;
-              const inst = effect.inst;
-              // $FlowFixMe[incompatible-type] (@poteto)
-              // $FlowFixMe[not-a-function] (@poteto)
-              destroy = create();
-              // $FlowFixMe[incompatible-type] (@poteto)
-              inst.destroy = destroy;
-            }
+            const create = effect.create;
+            const inst = effect.inst;
+            destroy = create();
+            inst.destroy = destroy;
           }
 
           if (enableSchedulingProfiler) {
@@ -261,19 +190,16 @@ export function commitHookEffectListMount(
                 hookName = 'useLayoutEffect';
               } else if ((effect.tag & HookInsertion) !== NoFlags) {
                 hookName = 'useInsertionEffect';
-              } else if (
-                enableUseResourceEffectHook &&
-                effect.resourceKind != null
-              ) {
-                hookName = 'useResourceEffect';
               } else {
                 hookName = 'useEffect';
               }
               let addendum;
+              // $FlowFixMe[invalid-compare]
               if (destroy === null) {
                 addendum =
                   ' You returned null. If your effect does not require clean ' +
                   'up, return undefined (or nothing).';
+                // $FlowFixMe[incompatible-type] (@poteto) this check is safe on arbitrary non-null/void objects
               } else if (typeof destroy.then === 'function') {
                 addendum =
                   '\n\nIt looks like you wrote ' +
@@ -326,7 +252,7 @@ export function commitHookEffectListUnmount(
 ) {
   try {
     const updateQueue: FunctionComponentUpdateQueue | null =
-      (finishedWork.updateQueue: any);
+      finishedWork.updateQueue as any;
     const lastEffect = updateQueue !== null ? updateQueue.lastEffect : null;
     if (lastEffect !== null) {
       const firstEffect = lastEffect.next;
@@ -337,13 +263,7 @@ export function commitHookEffectListUnmount(
           const inst = effect.inst;
           const destroy = inst.destroy;
           if (destroy !== undefined) {
-            if (enableUseResourceEffectHook) {
-              if (effect.resourceKind == null) {
-                inst.destroy = undefined;
-              }
-            } else {
-              inst.destroy = undefined;
-            }
+            inst.destroy = undefined;
             if (enableSchedulingProfiler) {
               if ((flags & HookPassive) !== NoHookEffect) {
                 markComponentPassiveEffectUnmountStarted(finishedWork);
@@ -357,41 +277,7 @@ export function commitHookEffectListUnmount(
                 setIsRunningInsertionEffect(true);
               }
             }
-            if (enableUseResourceEffectHook) {
-              if (
-                effect.resourceKind === ResourceEffectIdentityKind &&
-                effect.inst.resource != null
-              ) {
-                safelyCallDestroyWithResource(
-                  finishedWork,
-                  nearestMountedAncestor,
-                  destroy,
-                  effect.inst.resource,
-                );
-                if (effect.next.resourceKind === ResourceEffectUpdateKind) {
-                  // $FlowFixMe[prop-missing] (@poteto)
-                  effect.next.update = undefined;
-                } else {
-                  if (__DEV__) {
-                    console.error(
-                      'Expected a ResourceEffectUpdateKind to follow ResourceEffectIdentityKind, ' +
-                        'got %s. This is a bug in React.',
-                      effect.next.resourceKind,
-                    );
-                  }
-                }
-                effect.inst.resource = null;
-              }
-              if (effect.resourceKind == null) {
-                safelyCallDestroy(
-                  finishedWork,
-                  nearestMountedAncestor,
-                  destroy,
-                );
-              }
-            } else {
-              safelyCallDestroy(finishedWork, nearestMountedAncestor, destroy);
-            }
+            safelyCallDestroy(finishedWork, nearestMountedAncestor, destroy);
             if (__DEV__) {
               if ((flags & HookInsertion) !== NoHookEffect) {
                 setIsRunningInsertionEffect(false);
@@ -524,7 +410,6 @@ export function commitClassLayoutLifecycles(
     const prevProps = resolveClassComponentProps(
       finishedWork.type,
       current.memoizedProps,
-      finishedWork.elementType === finishedWork.type,
     );
     const prevState = current.memoizedState;
     // We could update instance props and state here,
@@ -633,7 +518,7 @@ export function commitClassCallbacks(finishedWork: Fiber) {
   // TODO: I think this is now always non-null by the time it reaches the
   // commit phase. Consider removing the type check.
   const updateQueue: UpdateQueue<mixed> | null =
-    (finishedWork.updateQueue: any);
+    finishedWork.updateQueue as any;
   if (updateQueue !== null) {
     const instance = finishedWork.stateNode;
     if (__DEV__) {
@@ -683,7 +568,7 @@ export function commitClassHiddenCallbacks(finishedWork: Fiber) {
   // Commit any callbacks that would have fired while the component
   // was hidden.
   const updateQueue: UpdateQueue<mixed> | null =
-    (finishedWork.updateQueue: any);
+    finishedWork.updateQueue as any;
   if (updateQueue !== null) {
     const instance = finishedWork.stateNode;
     try {
@@ -707,7 +592,7 @@ export function commitRootCallbacks(finishedWork: Fiber) {
   // TODO: I think this is now always non-null by the time it reaches the
   // commit phase. Consider removing the type check.
   const updateQueue: UpdateQueue<mixed> | null =
-    (finishedWork.updateQueue: any);
+    finishedWork.updateQueue as any;
   if (updateQueue !== null) {
     let instance = null;
     if (finishedWork.child !== null) {
@@ -785,7 +670,6 @@ export function commitClassSnapshot(finishedWork: Fiber, current: Fiber) {
     const resolvedPrevProps = resolveClassComponentProps(
       finishedWork.type,
       prevProps,
-      finishedWork.elementType === finishedWork.type,
     );
     let snapshot;
     if (__DEV__) {
@@ -797,7 +681,7 @@ export function commitClassSnapshot(finishedWork: Fiber, current: Fiber) {
         prevState,
       );
       const didWarnSet =
-        ((didWarnAboutUndefinedSnapshotBeforeUpdate: any): Set<mixed>);
+        didWarnAboutUndefinedSnapshotBeforeUpdate as any as Set<mixed>;
       if (snapshot === undefined && !didWarnSet.has(finishedWork.type)) {
         didWarnSet.add(finishedWork.type);
         runWithFiberInDEV(finishedWork, () => {
@@ -830,7 +714,6 @@ export function safelyCallComponentWillUnmount(
   instance.props = resolveClassComponentProps(
     current.type,
     current.memoizedProps,
-    current.elementType === current.type,
   );
   instance.state = current.memoizedState;
   if (shouldProfile(current)) {
@@ -880,7 +763,7 @@ function commitAttachRef(finishedWork: Fiber) {
       case HostComponent:
         instanceToUse = getPublicInstance(finishedWork.stateNode);
         break;
-      case ViewTransitionComponent:
+      case ViewTransitionComponent: {
         if (enableViewTransition) {
           const instance: ViewTransitionState = finishedWork.stateNode;
           const props: ViewTransitionProps = finishedWork.memoizedProps;
@@ -891,7 +774,17 @@ function commitAttachRef(finishedWork: Fiber) {
           instanceToUse = instance.ref;
           break;
         }
-      // Fallthrough
+        instanceToUse = finishedWork.stateNode;
+        break;
+      }
+      case Fragment: {
+        const instance: null | FragmentInstanceType = finishedWork.stateNode;
+        if (instance === null) {
+          finishedWork.stateNode = createFragmentInstance(finishedWork);
+        }
+        instanceToUse = finishedWork.stateNode;
+        break;
+      }
       default:
         instanceToUse = finishedWork.stateNode;
     }
@@ -987,7 +880,7 @@ export function safelyDetachRef(
           try {
             startEffectTimer();
             if (__DEV__) {
-              (runWithFiberInDEV(current, ref, null): void);
+              runWithFiberInDEV(current, ref, null) as void;
             } else {
               ref(null);
             }
@@ -996,7 +889,7 @@ export function safelyDetachRef(
           }
         } else {
           if (__DEV__) {
-            (runWithFiberInDEV(current, ref, null): void);
+            runWithFiberInDEV(current, ref, null) as void;
           } else {
             ref(null);
           }
@@ -1014,31 +907,10 @@ export function safelyDetachRef(
 function safelyCallDestroy(
   current: Fiber,
   nearestMountedAncestor: Fiber | null,
-  destroy: () => void,
+  destroy: (() => void) | (({...}) => void),
+  resource?: {...} | void | null,
 ) {
-  if (__DEV__) {
-    runWithFiberInDEV(
-      current,
-      callDestroyInDEV,
-      current,
-      nearestMountedAncestor,
-      destroy,
-    );
-  } else {
-    try {
-      destroy();
-    } catch (error) {
-      captureCommitPhaseError(current, nearestMountedAncestor, error);
-    }
-  }
-}
-
-function safelyCallDestroyWithResource(
-  current: Fiber,
-  nearestMountedAncestor: Fiber | null,
-  destroy: mixed => void,
-  resource: mixed,
-) {
+  // $FlowFixMe[extra-arg] @poteto this is safe either way because the extra arg is ignored if it's not a CRUD effect
   const destroy_ = resource == null ? destroy : destroy.bind(null, resource);
   if (__DEV__) {
     runWithFiberInDEV(
@@ -1050,6 +922,7 @@ function safelyCallDestroyWithResource(
     );
   } else {
     try {
+      // $FlowFixMe[incompatible-type](incompatible-call) Already bound to resource
       destroy_();
     } catch (error) {
       captureCommitPhaseError(current, nearestMountedAncestor, error);
@@ -1063,9 +936,9 @@ function commitProfiler(
   commitStartTime: number,
   effectDuration: number,
 ) {
-  const {id, onCommit, onRender} = finishedWork.memoizedProps;
+  const {id, onCommit, onRender} = finishedWork.memoizedProps as ProfilerProps;
 
-  let phase = current === null ? 'mount' : 'update';
+  let phase: ProfilerPhase = current === null ? 'mount' : 'update';
   if (enableProfilerNestedUpdatePhase) {
     if (isCurrentUpdateNested()) {
       phase = 'nested-update';
@@ -1076,8 +949,11 @@ function commitProfiler(
     onRender(
       id,
       phase,
+      // $FlowFixMe[incompatible-type]: This should be always a number in profiling mode
       finishedWork.actualDuration,
+      // $FlowFixMe[incompatible-type]: This should be always a number in profiling mode
       finishedWork.treeBaseDuration,
+      // $FlowFixMe[incompatible-type]: This should be always a number in profiling mode
       finishedWork.actualStartTime,
       commitStartTime,
     );
@@ -1085,12 +961,7 @@ function commitProfiler(
 
   if (enableProfilerCommitHooks) {
     if (typeof onCommit === 'function') {
-      onCommit(
-        finishedWork.memoizedProps.id,
-        phase,
-        effectDuration,
-        commitStartTime,
-      );
+      onCommit(id, phase, effectDuration, commitStartTime);
     }
   }
 }

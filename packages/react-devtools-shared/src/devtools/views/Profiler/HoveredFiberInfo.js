@@ -57,7 +57,7 @@ export default function HoveredFiberInfo({fiberData}: Props): React.Node {
     const commitIndex = commitIndices[i];
     if (selectedCommitIndex === commitIndex) {
       const {fiberActualDurations, fiberSelfDurations} =
-        profilerStore.getCommitData(((rootID: any): number), commitIndex);
+        profilerStore.getCommitData(rootID as any as number, commitIndex);
       const actualDuration = fiberActualDurations.get(id) || 0;
       const selfDuration = fiberSelfDurations.get(id) || 0;
 
@@ -95,7 +95,7 @@ export default function HoveredFiberInfo({fiberData}: Props): React.Node {
         <div className={styles.Content}>
           {renderDurationInfo || <div>Did not client render.</div>}
 
-          <WhatChanged fiberID={id} />
+          <WhatChanged fiberID={id} displayMode="compact" />
         </div>
       </div>
     </Fragment>

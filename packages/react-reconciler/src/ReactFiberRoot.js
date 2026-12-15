@@ -13,7 +13,6 @@ import type {
   SuspenseHydrationCallbacks,
   TransitionTracingCallbacks,
 } from './ReactInternalTypes';
-import type {RootTag} from './ReactRootTags';
 import type {Cache} from './ReactFiberCacheComponent';
 import type {Container} from './ReactFiberConfig';
 
@@ -32,10 +31,18 @@ import {
   enableProfilerTimer,
   enableUpdaterTracking,
   enableTransitionTracing,
-  disableLegacyMode,
+  enableViewTransition,
+  enableGestureTransition,
+  enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import {initializeUpdateQueue} from './ReactFiberClassUpdateQueue';
-import {LegacyRoot, ConcurrentRoot} from './ReactRootTags';
+import {ConcurrentRoot} from './ReactRootTags';
 import {createCache, retainCache} from './ReactFiberCacheComponent';
 
 export type RootState = {
@@ -47,22 +54,22 @@ export type RootState = {
 function FiberRootNode(
   this: $FlowFixMe,
   containerInfo: any,
-  // $FlowFixMe[missing-local-annot]
-  tag,
   hydrate: any,
   identifierPrefix: any,
   onUncaughtError: any,
   onCaughtError: any,
   onRecoverableError: any,
+  onDefaultTransitionIndicator: any,
   formState: ReactFormState<any, any> | null,
 ) {
-  this.tag = disableLegacyMode ? ConcurrentRoot : tag;
+  this.tag = ConcurrentRoot;
   this.containerInfo = containerInfo;
   this.pendingChildren = null;
   this.current = null;
   this.pingCache = null;
   this.timeoutHandle = noTimeout;
   this.cancelPendingCommit = null;
+  this.suspendedCommitLanes = NoLanes;
   this.context = null;
   this.pendingContext = null;
   this.next = null;
@@ -75,6 +82,9 @@ function FiberRootNode(
   this.pingedLanes = NoLanes;
   this.warmLanes = NoLanes;
   this.expiredLanes = NoLanes;
+  if (enableDefaultTransitionIndicator) {
+    this.indicatorLanes = NoLanes;
+  }
   this.errorRecoveryDisabledLanes = NoLanes;
   this.shellSuspendCounter = 0;
 
@@ -88,6 +98,11 @@ function FiberRootNode(
   this.onCaughtError = onCaughtError;
   this.onRecoverableError = onRecoverableError;
 
+  if (enableDefaultTransitionIndicator) {
+    this.onDefaultTransitionIndicator = onDefaultTransitionIndicator;
+    this.pendingIndicator = null;
+  }
+
   this.pooledCache = null;
   this.pooledCacheLanes = NoLanes;
 
@@ -97,13 +112,23 @@ function FiberRootNode(
 
   this.formState = formState;
 
+  if (enableViewTransition) {
+    this.transitionTypes = null;
+  }
+
+  if (enableSuspenseThrottleConfig) {
+    this.suspenseThrottle = DEFAULT_SUSPENSE_THROTTLE_MS;
+  }
+
+  if (enableGestureTransition) {
+    this.pendingGestures = null;
+    this.gestureClone = null;
+  }
+
   this.incompleteTransitions = new Map();
   if (enableTransitionTracing) {
     this.transitionCallbacks = null;
-    const transitionLanesMap = (this.transitionLanes = []);
-    for (let i = 0; i < TotalLanes; i++) {
-      transitionLanesMap.push(null);
-    }
+    this.transitionLanes = createLaneMap(null);
   }
 
   if (enableProfilerTimer && enableProfilerCommitHooks) {
@@ -120,25 +145,13 @@ function FiberRootNode(
   }
 
   if (__DEV__) {
-    if (disableLegacyMode) {
-      // TODO: This varies by each renderer.
-      this._debugRootType = hydrate ? 'hydrateRoot()' : 'createRoot()';
-    } else {
-      switch (tag) {
-        case ConcurrentRoot:
-          this._debugRootType = hydrate ? 'hydrateRoot()' : 'createRoot()';
-          break;
-        case LegacyRoot:
-          this._debugRootType = hydrate ? 'hydrate()' : 'render()';
-          break;
-      }
-    }
+    // TODO: This varies by each renderer.
+    this._debugRootType = hydrate ? 'hydrateRoot()' : 'createRoot()';
   }
 }
 
 export function createFiberRoot(
   containerInfo: Container,
-  tag: RootTag,
   hydrate: boolean,
   initialChildren: ReactNodeList,
   hydrationCallbacks: null | SuspenseHydrationCallbacks,
@@ -148,6 +161,7 @@ export function createFiberRoot(
   // them through the root constructor. Perhaps we should put them all into a
   // single type, like a DynamicHostConfig that is defined by the renderer.
   identifierPrefix: string,
+  formState: ReactFormState<any, any> | null,
   onUncaughtError: (
     error: mixed,
     errorInfo: {+componentStack?: ?string},
@@ -156,27 +170,27 @@ export function createFiberRoot(
     error: mixed,
     errorInfo: {
       +componentStack?: ?string,
-      +errorBoundary?: ?React$Component<any, any>,
+      +errorBoundary?: ?component(...props: any),
     },
   ) => void,
   onRecoverableError: (
     error: mixed,
     errorInfo: {+componentStack?: ?string},
   ) => void,
+  onDefaultTransitionIndicator: () => void | (() => void),
   transitionCallbacks: null | TransitionTracingCallbacks,
-  formState: ReactFormState<any, any> | null,
 ): FiberRoot {
   // $FlowFixMe[invalid-constructor] Flow no longer supports calling new on functions
-  const root: FiberRoot = (new FiberRootNode(
+  const root: FiberRoot = new FiberRootNode(
     containerInfo,
-    tag,
     hydrate,
     identifierPrefix,
     onUncaughtError,
     onCaughtError,
     onRecoverableError,
+    onDefaultTransitionIndicator,
     formState,
-  ): any);
+  ) as any;
   if (enableSuspenseCallback) {
     root.hydrationCallbacks = hydrationCallbacks;
   }
@@ -187,7 +201,7 @@ export function createFiberRoot(
 
   // Cyclic construction. This cheats the type system right now because
   // stateNode is any.
-  const uninitializedFiber = createHostRootFiber(tag, isStrictMode);
+  const uninitializedFiber = createHostRootFiber(isStrictMode);
   root.current = uninitializedFiber;
   uninitializedFiber.stateNode = root;
 
@@ -213,4 +227,23 @@ export function createFiberRoot(
   initializeUpdateQueue(uninitializedFiber);
 
   return root;
+}
+
+// enableSuspenseThrottleConfig only. Sets the root's Suspense throttle. Call it
+// right after creating the root, before rendering anything.
+export function setRootSuspenseThrottle(
+  root: FiberRoot,
+  suspenseThrottle: mixed,
+): void {
+  if (enableSuspenseThrottleConfig) {
+    if (__DEV__) {
+      validateSuspenseThrottle(
+        suspenseThrottle,
+        'The `unstable_suspenseThrottle` root option',
+      );
+    }
+    const throttle = getValidSuspenseThrottle(suspenseThrottle);
+    root.suspenseThrottle =
+      throttle !== null ? throttle : DEFAULT_SUSPENSE_THROTTLE_MS;
+  }
 }

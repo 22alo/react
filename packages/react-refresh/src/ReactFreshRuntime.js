@@ -146,21 +146,29 @@ function canPreserveStateBetween(prevType: any, nextType: any) {
   if (isReactClass(prevType) || isReactClass(nextType)) {
     return false;
   }
-
+  // A fiber's tag is derived from the kind of its type (a plain function
+  // vs memo vs forwardRef), and the reconciler can only swap implementations
+  // in place within the same tag. If the kind changed, the tree must remount.
   if (typeof prevType !== typeof nextType) {
     return false;
-  } else if (
-    typeof prevType === 'object' &&
-    prevType !== null &&
-    nextType !== null
-  ) {
+  }
+  if (typeof prevType === 'object' && prevType !== null && nextType !== null) {
     if (
       getProperty(prevType, '$$typeof') !== getProperty(nextType, '$$typeof')
     ) {
       return false;
     }
+    // Switching from SimpleMemoComponent to MemoComponent requires a remount;
+    // for symmetry, remount for the reverse too.
+    if (getProperty(prevType, '$$typeof') === REACT_MEMO_TYPE) {
+      if (
+        (getProperty(prevType, 'compare') === null) !==
+        (getProperty(nextType, 'compare') === null)
+      ) {
+        return false;
+      }
+    }
   }
-
   if (haveEqualSignatures(prevType, nextType)) {
     return true;
   }
@@ -189,24 +197,12 @@ function cloneSet<T>(set: Set<T>): Set<T> {
 }
 
 // This is a safety mechanism to protect against rogue getters and Proxies.
-function getProperty(object: any, property: string) {
+function getProperty(object: any, property: string): any {
   try {
     return object[property];
   } catch (err) {
     // Intentionally ignore.
     return undefined;
-  }
-}
-
-function registerRefreshUpdate(
-  update: RefreshUpdate,
-  family: Family,
-  shouldPreserveState: boolean,
-) {
-  if (shouldPreserveState) {
-    update.updatedFamilies.add(family);
-  } else {
-    update.staleFamilies.add(family);
   }
 }
 
@@ -227,11 +223,6 @@ export function performReactRefresh(): RefreshUpdate | null {
   try {
     const staleFamilies = new Set<Family>();
     const updatedFamilies = new Set<Family>();
-    // TODO: rename these fields to something more meaningful.
-    const update: RefreshUpdate = {
-      updatedFamilies, // Families that will re-render preserving state
-      staleFamilies, // Families that will be remounted
-    };
 
     const updates = pendingUpdates;
     pendingUpdates = [];
@@ -243,33 +234,19 @@ export function performReactRefresh(): RefreshUpdate | null {
       updatedFamiliesByType.set(nextType, family);
       family.current = nextType;
 
-      const shouldPreserveState = canPreserveStateBetween(prevType, nextType);
-
-      if (typeof prevType === 'object' && prevType !== null) {
-        const nextFamily = {
-          current:
-            getProperty(nextType, '$$typeof') === REACT_FORWARD_REF_TYPE
-              ? nextType.render
-              : getProperty(nextType, '$$typeof') === REACT_MEMO_TYPE
-                ? nextType.type
-                : nextType,
-        };
-        switch (getProperty(prevType, '$$typeof')) {
-          case REACT_FORWARD_REF_TYPE: {
-            updatedFamiliesByType.set(prevType.render, nextFamily);
-            registerRefreshUpdate(update, nextFamily, shouldPreserveState);
-            break;
-          }
-          case REACT_MEMO_TYPE:
-            updatedFamiliesByType.set(prevType.type, nextFamily);
-            registerRefreshUpdate(update, nextFamily, shouldPreserveState);
-            break;
-        }
-      }
-
       // Determine whether this should be a re-render or a re-mount.
-      registerRefreshUpdate(update, family, shouldPreserveState);
+      if (canPreserveStateBetween(prevType, nextType)) {
+        updatedFamilies.add(family);
+      } else {
+        staleFamilies.add(family);
+      }
     });
+
+    // TODO: rename these fields to something more meaningful.
+    const update: RefreshUpdate = {
+      updatedFamilies, // Families that will re-render preserving state
+      staleFamilies, // Families that will be remounted
+    };
 
     helpersByRendererID.forEach(helpers => {
       // Even if there are no roots, set the handler on first update.
@@ -509,21 +486,21 @@ export function injectIntoGlobalHook(globalObject: any): void {
         typeof injected.setRefreshHandler === 'function'
       ) {
         // This version supports React Refresh.
-        helpersByRendererID.set(id, ((injected: any): RendererHelpers));
+        helpersByRendererID.set(id, injected as any as RendererHelpers);
       }
       return id;
     };
 
     // Do the same for any already injected roots.
     // This is useful if ReactDOM has already been initialized.
-    // https://github.com/facebook/react/issues/17626
+    // https://github.com/react/react/issues/17626
     hook.renderers.forEach((injected, id) => {
       if (
         typeof injected.scheduleRefresh === 'function' &&
         typeof injected.setRefreshHandler === 'function'
       ) {
         // This version supports React Refresh.
-        helpersByRendererID.set(id, ((injected: any): RendererHelpers));
+        helpersByRendererID.set(id, injected as any as RendererHelpers);
       }
     });
 
@@ -677,7 +654,7 @@ export function createSignatureFunctionForTransform(): <T>(
         }
         // Set the signature for all types (even wrappers!) in case
         // they have no signatures of their own. This is to prevent
-        // problems like https://github.com/facebook/react/issues/20417.
+        // problems like https://github.com/react/react/issues/20417.
         if (
           type != null &&
           (typeof type === 'function' || typeof type === 'object')
@@ -717,8 +694,10 @@ export function isLikelyComponentType(type: any): boolean {
             // This looks like a class.
             return false;
           }
-          // eslint-disable-next-line no-proto
-          if (type.prototype.__proto__ !== Object.prototype) {
+          if (
+            // $FlowFixMe[prop-missing]
+            type.prototype.__proto__ !== Object.prototype // eslint-disable-line no-proto
+          ) {
             // It has a superclass.
             return false;
           }

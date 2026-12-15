@@ -10,7 +10,6 @@
 'use strict';
 
 let React;
-let ReactDOM;
 let ReactDOMClient;
 let ReactDOMServer;
 let act;
@@ -21,25 +20,11 @@ describe('ReactComponent', () => {
     jest.resetModules();
 
     React = require('react');
-    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     ReactDOMServer = require('react-dom/server');
     act = require('internal-test-utils').act;
     assertConsoleErrorDev =
       require('internal-test-utils').assertConsoleErrorDev;
-  });
-
-  // @gate !disableLegacyMode
-  it('should throw on invalid render targets in legacy roots', () => {
-    const container = document.createElement('div');
-    // jQuery objects are basically arrays; people often pass them in by mistake
-    expect(function () {
-      ReactDOM.render(<div />, [container]);
-    }).toThrowError(/Target container is not a DOM element./);
-
-    expect(function () {
-      ReactDOM.render(<div />, null);
-    }).toThrowError(/Target container is not a DOM element./);
   });
 
   it('should throw (in dev) when children are mutated during render', async () => {
@@ -60,7 +45,7 @@ describe('ReactComponent', () => {
             </Wrapper>,
           );
         }),
-      ).rejects.toThrowError(/Cannot assign to read only property.*/);
+      ).rejects.toThrow(/Cannot assign to read only property.*/);
     } else {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
@@ -102,7 +87,7 @@ describe('ReactComponent', () => {
             </Wrapper>,
           );
         }),
-      ).rejects.toThrowError(/Cannot assign to read only property.*/);
+      ).rejects.toThrow(/Cannot assign to read only property.*/);
     } else {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
@@ -389,40 +374,17 @@ describe('ReactComponent', () => {
     ]);
   });
 
-  // @gate !disableLegacyMode
-  it('fires the callback after a component is rendered in legacy roots', () => {
-    const callback = jest.fn();
-    const container = document.createElement('div');
-    ReactDOM.render(<div />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(1);
-    ReactDOM.render(<div className="foo" />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(2);
-    ReactDOM.render(<span />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(3);
-  });
-
   it('throws usefully when rendering badly-typed elements', async () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
 
     const X = undefined;
     const XElement = <X />;
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev(
-        [
-          'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-            'or a class/function (for composite components) but got: undefined. ' +
-            "You likely forgot to export your component from the file it's defined in, " +
-            'or you might have mixed up default and named imports.',
-        ],
-        {withoutStack: true},
-      );
-    }
     await expect(async () => {
       await act(() => {
         root.render(XElement);
       });
-    }).rejects.toThrowError(
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: undefined.' +
         (__DEV__
@@ -433,40 +395,22 @@ describe('ReactComponent', () => {
 
     const Y = null;
     const YElement = <Y />;
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev(
-        [
-          'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-            'or a class/function (for composite components) but got: null.',
-        ],
-        {withoutStack: true},
-      );
-    }
     await expect(async () => {
       await act(() => {
         root.render(YElement);
       });
-    }).rejects.toThrowError(
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: null.',
     );
 
     const Z = true;
     const ZElement = <Z />;
-    if (gate(flags => !flags.enableOwnerStacks)) {
-      assertConsoleErrorDev(
-        [
-          'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-            'or a class/function (for composite components) but got: boolean.',
-        ],
-        {withoutStack: true},
-      );
-    }
     await expect(async () => {
       await act(() => {
         root.render(ZElement);
       });
-    }).rejects.toThrowError(
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: boolean.',
     );
@@ -497,7 +441,7 @@ describe('ReactComponent', () => {
       await act(() => {
         root.render(<Foo />);
       });
-    }).rejects.toThrowError(
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: undefined.' +
         (__DEV__
@@ -506,26 +450,6 @@ describe('ReactComponent', () => {
             '\n\nCheck the render method of `Bar`.'
           : ''),
     );
-    if (!gate('enableOwnerStacks')) {
-      assertConsoleErrorDev([
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined.' +
-          (__DEV__
-            ? " You likely forgot to export your component from the file it's defined in, " +
-              'or you might have mixed up default and named imports.\n' +
-              '    in Bar (at **)\n' +
-              '    in Foo (at **)'
-            : ''),
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined.' +
-          (__DEV__
-            ? " You likely forgot to export your component from the file it's defined in, " +
-              'or you might have mixed up default and named imports.\n' +
-              '    in Bar (at **)\n' +
-              '    in Foo (at **)'
-            : ''),
-      ]);
-    }
   });
 
   it('throws if a plain object is used as a child', async () => {
@@ -541,13 +465,12 @@ describe('ReactComponent', () => {
       act(() => {
         root.render(element);
       }),
-    ).rejects.toThrowError(
+    ).rejects.toThrow(
       'Objects are not valid as a React child (found: object with keys {x, y, z}). ' +
         'If you meant to render a collection of children, use an array instead.',
     );
   });
 
-  // @gate renameElementSymbol
   it('throws if a legacy element is used as a child', async () => {
     const inlinedElement = {
       $$typeof: Symbol.for('react.element'),
@@ -564,7 +487,7 @@ describe('ReactComponent', () => {
       act(() => {
         root.render(element);
       }),
-    ).rejects.toThrowError(
+    ).rejects.toThrow(
       'A React Element from an older version of React was rendered. ' +
         'This is not supported. It can happen if:\n' +
         '- Multiple copies of the "react" package is used.\n' +
@@ -590,7 +513,7 @@ describe('ReactComponent', () => {
       act(() => {
         root.render(<Foo />);
       }),
-    ).rejects.toThrowError(
+    ).rejects.toThrow(
       'Objects are not valid as a React child (found: object with keys {a, b, c}).' +
         ' If you meant to render a collection of children, use an array ' +
         'instead.',
@@ -606,7 +529,7 @@ describe('ReactComponent', () => {
     const element = <div>{[children]}</div>;
     expect(() => {
       ReactDOMServer.renderToString(element);
-    }).toThrowError(
+    }).toThrow(
       'Objects are not valid as a React child (found: object with keys {x, y, z}). ' +
         'If you meant to render a collection of children, use ' +
         'an array instead.',
@@ -627,7 +550,7 @@ describe('ReactComponent', () => {
     const container = document.createElement('div');
     expect(() => {
       ReactDOMServer.renderToString(<Foo />, container);
-    }).toThrowError(
+    }).toThrow(
       'Objects are not valid as a React child (found: object with keys {a, b, c}). ' +
         'If you meant to render a collection of children, use ' +
         'an array instead.',
@@ -693,9 +616,6 @@ describe('ReactComponent', () => {
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <span>{Foo}</span>\n' +
           '    in span (at **)\n' +
-          (gate(flags => flags.enableOwnerStacks)
-            ? ''
-            : '    in div (at **)\n') +
           '    in Foo (at **)',
       ]);
     });
@@ -753,9 +673,6 @@ describe('ReactComponent', () => {
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <span>{Foo}</span>\n' +
           '    in span (at **)\n' +
-          (gate(flags => flags.enableOwnerStacks)
-            ? ''
-            : '    in div (at **)\n') +
           '    in Foo (at **)',
       ]);
       await act(() => {

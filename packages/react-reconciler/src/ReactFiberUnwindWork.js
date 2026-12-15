@@ -10,7 +10,13 @@
 import type {ReactContext} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
-import type {SuspenseState} from './ReactFiberSuspenseComponent';
+import type {ActivityState} from './ReactFiberActivityComponent';
+import type {
+  SuspenseState,
+  SuspenseListRenderState,
+  RetryQueue,
+} from './ReactFiberSuspenseComponent';
+import type {OffscreenQueue} from './ReactFiberOffscreenComponent';
 import type {Cache} from './ReactFiberCacheComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 
@@ -22,6 +28,7 @@ import {
   HostSingleton,
   HostPortal,
   ContextProvider,
+  ActivityComponent,
   SuspenseComponent,
   SuspenseListComponent,
   OffscreenComponent,
@@ -29,18 +36,18 @@ import {
   CacheComponent,
   TracingMarkerComponent,
 } from './ReactWorkTags';
-import {DidCapture, NoFlags, ShouldCapture} from './ReactFiberFlags';
+import {DidCapture, NoFlags, ShouldCapture, Update} from './ReactFiberFlags';
 import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {
   enableProfilerTimer,
   enableTransitionTracing,
-  enableRenderableContext,
 } from 'shared/ReactFeatureFlags';
 
 import {popHostContainer, popHostContext} from './ReactFiberHostContext';
 import {
   popSuspenseListContext,
   popSuspenseHandler,
+  getSuspenseHandler,
 } from './ReactFiberSuspenseContext';
 import {popHiddenContext} from './ReactFiberHiddenContext';
 import {resetHydrationState} from './ReactFiberHydrationContext';
@@ -48,7 +55,7 @@ import {
   isContextProvider as isLegacyContextProvider,
   popContext as popLegacyContext,
   popTopLevelContextObject as popTopLevelLegacyContextObject,
-} from './ReactFiberContext';
+} from './ReactFiberLegacyContext';
 import {popProvider} from './ReactFiberNewContext';
 import {popCacheProvider} from './ReactFiberCacheComponent';
 import {transferActualDuration} from './ReactProfilerTimer';
@@ -58,6 +65,59 @@ import {
   popMarkerInstance,
   popRootMarkerInstance,
 } from './ReactFiberTracingMarkerComponent';
+
+function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
+  // This boundary is being unwound without capturing, so it is not going to
+  // commit. If it caught wakeables in this render, nothing would listen for
+  // them. Its content can be tried again as soon as one of them resolves, so
+  // retry the boundary that is about to capture when they resolve, too.
+  const retryQueue: RetryQueue | null = unwoundBoundary.updateQueue as any;
+  if (retryQueue === null) {
+    return;
+  }
+  // The handler of this boundary has already been popped. If something
+  // suspended in this boundary's fallback, the handler that is left is the
+  // boundary that will capture it, because a fallback reuses the handler of
+  // its parent. If it is not capturing, something else is being unwound,
+  // like an error.
+  const capturingBoundary = getSuspenseHandler();
+  if (
+    capturingBoundary === null ||
+    (capturingBoundary.flags & ShouldCapture) === NoFlags
+  ) {
+    return;
+  }
+  let capturingRetryQueue: RetryQueue | null;
+  if (capturingBoundary.tag === OffscreenComponent) {
+    const offscreenQueue: OffscreenQueue | null =
+      capturingBoundary.updateQueue as any;
+    if (offscreenQueue === null) {
+      capturingRetryQueue = new Set();
+      const newOffscreenQueue: OffscreenQueue = {
+        transitions: null,
+        markerInstances: null,
+        retryQueue: capturingRetryQueue,
+      };
+      capturingBoundary.updateQueue = newOffscreenQueue;
+    } else {
+      capturingRetryQueue = offscreenQueue.retryQueue;
+      if (capturingRetryQueue === null) {
+        capturingRetryQueue = new Set();
+        offscreenQueue.retryQueue = capturingRetryQueue;
+      }
+    }
+  } else {
+    capturingRetryQueue = capturingBoundary.updateQueue as any;
+    if (capturingRetryQueue === null) {
+      capturingRetryQueue = new Set();
+      capturingBoundary.updateQueue = capturingRetryQueue;
+    }
+  }
+  const targetRetryQueue = capturingRetryQueue;
+  retryQueue.forEach(wakeable => {
+    targetRetryQueue.add(wakeable);
+  });
+}
 
 function unwindWork(
   current: Fiber | null,
@@ -120,6 +180,35 @@ function unwindWork(
       popHostContext(workInProgress);
       return null;
     }
+    case ActivityComponent: {
+      const activityState: null | ActivityState = workInProgress.memoizedState;
+      if (activityState !== null) {
+        popSuspenseHandler(workInProgress);
+
+        if (workInProgress.alternate === null) {
+          throw new Error(
+            'Threw in newly mounted dehydrated component. This is likely a bug in ' +
+              'React. Please file an issue.',
+          );
+        }
+
+        resetHydrationState();
+      }
+
+      const flags = workInProgress.flags;
+      if (flags & ShouldCapture) {
+        workInProgress.flags = (flags & ~ShouldCapture) | DidCapture;
+        // Captured a suspense effect. Re-render the boundary.
+        if (
+          enableProfilerTimer &&
+          (workInProgress.mode & ProfileMode) !== NoMode
+        ) {
+          transferActualDuration(workInProgress);
+        }
+        return workInProgress;
+      }
+      return null;
+    }
     case SuspenseComponent: {
       popSuspenseHandler(workInProgress);
       const suspenseState: null | SuspenseState = workInProgress.memoizedState;
@@ -146,24 +235,39 @@ function unwindWork(
         }
         return workInProgress;
       }
+      transferRetryQueueToCapturingBoundary(workInProgress);
       return null;
     }
     case SuspenseListComponent: {
       popSuspenseListContext(workInProgress);
-      // SuspenseList doesn't actually catch anything. It should've been
+      // SuspenseList doesn't normally catch anything. It should've been
       // caught by a nested boundary. If not, it should bubble through.
+      const flags = workInProgress.flags;
+      if (flags & ShouldCapture) {
+        workInProgress.flags = (flags & ~ShouldCapture) | DidCapture;
+        // If we caught something on the SuspenseList itself it's because
+        // we want to ignore something. Re-enter the cycle and handle it
+        // in the complete phase.
+        const renderState: null | SuspenseListRenderState =
+          workInProgress.memoizedState;
+        if (renderState !== null) {
+          // Cut off any remaining tail work and don't commit the rendering one.
+          // This assumes that we have already confirmed that none of these are
+          // already mounted.
+          renderState.rendering = null;
+          renderState.tail = null;
+        }
+        // Schedule the commit phase to attach retry listeners.
+        workInProgress.flags |= Update;
+        return workInProgress;
+      }
       return null;
     }
     case HostPortal:
       popHostContainer(workInProgress);
       return null;
     case ContextProvider:
-      let context: ReactContext<any>;
-      if (enableRenderableContext) {
-        context = workInProgress.type;
-      } else {
-        context = workInProgress.type._context;
-      }
+      const context: ReactContext<any> = workInProgress.type;
       popProvider(context, workInProgress);
       return null;
     case OffscreenComponent:
@@ -242,6 +346,12 @@ function unwindInterruptedWork(
     case HostPortal:
       popHostContainer(interruptedWork);
       break;
+    case ActivityComponent: {
+      if (interruptedWork.memoizedState !== null) {
+        popSuspenseHandler(interruptedWork);
+      }
+      break;
+    }
     case SuspenseComponent:
       popSuspenseHandler(interruptedWork);
       break;
@@ -249,12 +359,7 @@ function unwindInterruptedWork(
       popSuspenseListContext(interruptedWork);
       break;
     case ContextProvider:
-      let context: ReactContext<any>;
-      if (enableRenderableContext) {
-        context = interruptedWork.type;
-      } else {
-        context = interruptedWork.type._context;
-      }
+      const context: ReactContext<any> = interruptedWork.type;
       popProvider(context, interruptedWork);
       break;
     case OffscreenComponent:

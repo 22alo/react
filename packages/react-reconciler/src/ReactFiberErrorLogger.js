@@ -18,8 +18,6 @@ import reportGlobalError from 'shared/reportGlobalError';
 
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 
-import {enableOwnerStacks} from 'shared/ReactFeatureFlags';
-
 import {bindToConsole} from './ReactFiberConfig';
 
 // Side-channel since I'm not sure we want to make this part of the public API
@@ -31,7 +29,7 @@ export function defaultOnUncaughtError(
   errorInfo: {+componentStack?: ?string},
 ): void {
   // Overriding this can silence these warnings e.g. for tests.
-  // See https://github.com/facebook/react/pull/13384
+  // See https://github.com/react/react/pull/13384
 
   // For uncaught root errors we report them as uncaught to the browser's
   // onerror callback. This won't have component stacks and the error addendum.
@@ -46,18 +44,6 @@ export function defaultOnUncaughtError(
       'Consider adding an error boundary to your tree to customize error handling behavior.\n' +
       'Visit https://react.dev/link/error-boundaries to learn more about error boundaries.';
 
-    const prevGetCurrentStack = ReactSharedInternals.getCurrentStack;
-    if (!enableOwnerStacks) {
-      // The current Fiber is disconnected at this point which means that console printing
-      // cannot add a component stack since it terminates at the deletion node. This is not
-      // a problem for owner stacks which are not disconnected but for the parent component
-      // stacks we need to use the snapshot we've previously extracted.
-      const componentStack =
-        errorInfo.componentStack != null ? errorInfo.componentStack : '';
-      ReactSharedInternals.getCurrentStack = function () {
-        return componentStack;
-      };
-    }
     try {
       console.warn(
         '%s\n\n%s\n',
@@ -66,9 +52,7 @@ export function defaultOnUncaughtError(
         // We let our console.error wrapper add the component stack to the end.
       );
     } finally {
-      if (!enableOwnerStacks) {
-        ReactSharedInternals.getCurrentStack = prevGetCurrentStack;
-      }
+      // ignore
     }
   }
 }
@@ -77,11 +61,11 @@ export function defaultOnCaughtError(
   error: mixed,
   errorInfo: {
     +componentStack?: ?string,
-    +errorBoundary?: ?React$Component<any, any>,
+    +errorBoundary?: ?component(...props: any),
   },
 ): void {
   // Overriding this can silence these warnings e.g. for tests.
-  // See https://github.com/facebook/react/pull/13384
+  // See https://github.com/react/react/pull/13384
 
   // Caught by error boundary
   if (__DEV__) {
@@ -97,18 +81,6 @@ export function defaultOnCaughtError(
         errorBoundaryName || 'Anonymous'
       }.`;
 
-    const prevGetCurrentStack = ReactSharedInternals.getCurrentStack;
-    if (!enableOwnerStacks) {
-      // The current Fiber is disconnected at this point which means that console printing
-      // cannot add a component stack since it terminates at the deletion node. This is not
-      // a problem for owner stacks which are not disconnected but for the parent component
-      // stacks we need to use the snapshot we've previously extracted.
-      const componentStack =
-        errorInfo.componentStack != null ? errorInfo.componentStack : '';
-      ReactSharedInternals.getCurrentStack = function () {
-        return componentStack;
-      };
-    }
     try {
       if (
         typeof error === 'object' &&
@@ -138,9 +110,7 @@ export function defaultOnCaughtError(
         );
       }
     } finally {
-      if (!enableOwnerStacks) {
-        ReactSharedInternals.getCurrentStack = prevGetCurrentStack;
-      }
+      // ignore
     }
   } else {
     // In production, we print the error directly.
@@ -168,7 +138,7 @@ export function logUncaughtError(
         : null;
       errorBoundaryName = null;
     }
-    const error = (errorInfo.value: any);
+    const error = errorInfo.value as any;
     if (__DEV__ && ReactSharedInternals.actQueue !== null) {
       // For uncaught errors inside act, we track them on the act and then
       // rethrow them into the test.
@@ -183,7 +153,7 @@ export function logUncaughtError(
     // This method must not throw, or React internal state will get messed up.
     // If console.error is overridden, or logCapturedError() shows a dialog that throws,
     // we want to report this error outside of the normal stack as a last resort.
-    // https://github.com/facebook/react/issues/13188
+    // https://github.com/react/react/issues/13188
     setTimeout(() => {
       throw e;
     });
@@ -202,7 +172,7 @@ export function logCaughtError(
         : null;
       errorBoundaryName = getComponentNameFromFiber(boundary);
     }
-    const error = (errorInfo.value: any);
+    const error = errorInfo.value as any;
     const onCaughtError = root.onCaughtError;
     onCaughtError(error, {
       componentStack: errorInfo.stack,
@@ -215,7 +185,7 @@ export function logCaughtError(
     // This method must not throw, or React internal state will get messed up.
     // If console.error is overridden, or logCapturedError() shows a dialog that throws,
     // we want to report this error outside of the normal stack as a last resort.
-    // https://github.com/facebook/react/issues/13188
+    // https://github.com/react/react/issues/13188
     setTimeout(() => {
       throw e;
     });

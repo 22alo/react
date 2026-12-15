@@ -112,6 +112,13 @@ const argv = yargs
       type: 'boolean',
       default: false,
     },
+    silent: {
+      alias: 's',
+      describe: 'Use silent reporter with dot progress (minimal output).',
+      requiresArg: false,
+      type: 'boolean',
+      default: false,
+    },
   }).argv;
 
 function logError(message) {
@@ -312,6 +319,12 @@ function getCommandArgs() {
     args.push('--maxConcurrency=10');
   }
 
+  // Use silent reporter if requested.
+  if (argv.silent) {
+    args.push('--reporters=jest-silent-reporter');
+    args.push('--testLocationInResults');
+  }
+
   // Push the remaining args onto the command.
   // This will send args like `--watch` to Jest.
   args.push(...argv._);
@@ -353,6 +366,12 @@ function getEnvars() {
     envars.JEST_ENABLE_SOURCE_MAPS = 'inline';
   }
 
+  if (argv.silent) {
+    // Enable dot output for jest-silent-reporter so that long test runs
+    // show progress and don't appear to be hung.
+    envars.JEST_SILENT_REPORTER_DOTS = true;
+  }
+
   return envars;
 }
 
@@ -389,12 +408,9 @@ function main() {
     env: {...envars, ...process.env},
   });
 
-  // Ensure we close our process when we get a failure case.
+  // Forward the exit code, treating signal termination as a failure.
   jest.on('close', code => {
-    // Forward the exit code from the Jest process.
-    if (code === 1) {
-      process.exit(1);
-    }
+    process.exitCode = code ?? 1;
   });
 }
 

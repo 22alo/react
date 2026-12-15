@@ -139,8 +139,10 @@ describe('ReactSuspensePlaceholder', () => {
       'A',
       'Suspend! [B]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['A', 'Suspend! [B]', 'C'] : []),
+      // pre-warming
+      'A',
+      'Suspend! [B]',
+      'C',
     ]);
     expect(ReactNoop).toMatchRenderedOutput('Loading...');
 
@@ -160,8 +162,9 @@ describe('ReactSuspensePlaceholder', () => {
     await waitForAll([
       'Suspend! [B2]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['Suspend! [B2]', 'C'] : []),
+      // pre-warming
+      'Suspend! [B2]',
+      'C',
     ]);
 
     // Time out the update
@@ -209,8 +212,10 @@ describe('ReactSuspensePlaceholder', () => {
       'A',
       'Suspend! [B]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['A', 'Suspend! [B]', 'C'] : []),
+      // pre-warming
+      'A',
+      'Suspend! [B]',
+      'C',
     ]);
 
     expect(ReactNoop).not.toMatchRenderedOutput('ABC');
@@ -225,8 +230,10 @@ describe('ReactSuspensePlaceholder', () => {
       'A',
       'Suspend! [B2]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['A', 'Suspend! [B2]', 'C'] : []),
+      // pre-warming
+      'A',
+      'Suspend! [B2]',
+      'C',
     ]);
     // Time out the update
     jest.advanceTimersByTime(750);
@@ -264,8 +271,10 @@ describe('ReactSuspensePlaceholder', () => {
       'a',
       'Suspend! [b]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['a', 'Suspend! [b]', 'c'] : []),
+      // pre-warming
+      'a',
+      'Suspend! [b]',
+      'c',
     ]);
 
     expect(ReactNoop).toMatchRenderedOutput(<uppercase>LOADING...</uppercase>);
@@ -280,8 +289,9 @@ describe('ReactSuspensePlaceholder', () => {
       'a',
       'Suspend! [b2]',
       'Loading...',
-
-      ...(gate('enableSiblingPrerendering') ? ['a', 'Suspend! [b2]', 'c'] : []),
+      'a',
+      'Suspend! [b2]',
+      'c',
     ]);
     // Time out the update
     jest.advanceTimersByTime(750);
@@ -331,42 +341,6 @@ describe('ReactSuspensePlaceholder', () => {
     });
 
     describe('when suspending during mount', () => {
-      // @gate !disableLegacyMode && !disableLegacyMode
-      it('properly accounts for base durations when a suspended times out in a legacy tree', async () => {
-        ReactNoop.renderLegacySyncRoot(<App shouldSuspend={true} />);
-        assertLog([
-          'App',
-          'Suspending',
-          'Suspend! [Loaded]',
-          'Text',
-          'Fallback',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput('Loading...');
-        expect(onRender).toHaveBeenCalledTimes(1);
-
-        // Initial mount only shows the "Loading..." Fallback.
-        // The treeBaseDuration then should be 10ms spent rendering Fallback,
-        // but the actualDuration should also include the 8ms spent rendering the hidden tree.
-        expect(onRender.mock.calls[0][2]).toBe(18);
-        expect(onRender.mock.calls[0][3]).toBe(10);
-
-        jest.advanceTimersByTime(1000);
-
-        assertLog(['Promise resolved [Loaded]']);
-
-        ReactNoop.flushSync();
-
-        assertLog(['Loaded']);
-        expect(ReactNoop).toMatchRenderedOutput('LoadedText');
-        expect(onRender).toHaveBeenCalledTimes(2);
-
-        // When the suspending data is resolved and our final UI is rendered,
-        // the baseDuration should only include the 1ms re-rendering AsyncText,
-        // but the treeBaseDuration should include the full 8ms spent in the tree.
-        expect(onRender.mock.calls[1][2]).toBe(1);
-        expect(onRender.mock.calls[1][3]).toBe(8);
-      });
-
       it('properly accounts for base durations when a suspended times out in a concurrent tree', async () => {
         ReactNoop.render(<App shouldSuspend={true} />);
 
@@ -375,15 +349,17 @@ describe('ReactSuspensePlaceholder', () => {
           'Suspending',
           'Suspend! [Loaded]',
           'Fallback',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspending', 'Suspend! [Loaded]', 'Text']
-            : []),
+          // pre-warming
+          'Suspending',
+          'Suspend! [Loaded]',
+          'Text',
         ]);
         // Since this is initial render we immediately commit the fallback. Another test below
         // deals with the update case where this suspends.
         expect(ReactNoop).toMatchRenderedOutput('Loading...');
-        expect(onRender).toHaveBeenCalledTimes(1);
+        expect(onRender).toHaveBeenCalledTimes(
+          gate('alwaysThrottleRetries') ? 1 : 2,
+        );
 
         // Initial mount only shows the "Loading..." Fallback.
         // The treeBaseDuration then should be 10ms spent rendering Fallback,
@@ -401,89 +377,16 @@ describe('ReactSuspensePlaceholder', () => {
         ]);
         expect(ReactNoop).toMatchRenderedOutput('LoadedText');
 
-        if (gate('enableSiblingPrerendering')) {
-          expect(onRender).toHaveBeenCalledTimes(3);
+        expect(onRender).toHaveBeenCalledTimes(3);
 
-          // When the suspending data is resolved and our final UI is rendered,
-          // both times should include the 8ms re-rendering Suspending and AsyncText.
-          expect(onRender.mock.calls[2][2]).toBe(8);
-          expect(onRender.mock.calls[2][3]).toBe(8);
-        } else {
-          expect(onRender).toHaveBeenCalledTimes(2);
-
-          // When the suspending data is resolved and our final UI is rendered,
-          // both times should include the 8ms re-rendering Suspending and AsyncText.
-          expect(onRender.mock.calls[1][2]).toBe(8);
-          expect(onRender.mock.calls[1][3]).toBe(8);
-        }
+        // When the suspending data is resolved and our final UI is rendered,
+        // both times should include the 8ms re-rendering Suspending and AsyncText.
+        expect(onRender.mock.calls[2][2]).toBe(8);
+        expect(onRender.mock.calls[2][3]).toBe(8);
       });
     });
 
     describe('when suspending during update', () => {
-      // @gate !disableLegacyMode && !disableLegacyMode
-      it('properly accounts for base durations when a suspended times out in a legacy tree', async () => {
-        ReactNoop.renderLegacySyncRoot(
-          <App shouldSuspend={false} textRenderDuration={5} />,
-        );
-        assertLog(['App', 'Text']);
-        expect(ReactNoop).toMatchRenderedOutput('Text');
-        expect(onRender).toHaveBeenCalledTimes(1);
-
-        // Initial mount only shows the "Text" text.
-        // It should take 5ms to render.
-        expect(onRender.mock.calls[0][2]).toBe(5);
-        expect(onRender.mock.calls[0][3]).toBe(5);
-
-        ReactNoop.render(<App shouldSuspend={true} textRenderDuration={5} />);
-        assertLog([
-          'App',
-          'Suspending',
-          'Suspend! [Loaded]',
-          'Text',
-          'Fallback',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput('Loading...');
-        expect(onRender).toHaveBeenCalledTimes(2);
-
-        // The suspense update should only show the "Loading..." Fallback.
-        // The actual duration should include 10ms spent rendering Fallback,
-        // plus the 8ms render all of the hidden, suspended subtree.
-        // But the tree base duration should only include 10ms spent rendering Fallback,
-        expect(onRender.mock.calls[1][2]).toBe(18);
-        expect(onRender.mock.calls[1][3]).toBe(10);
-
-        ReactNoop.renderLegacySyncRoot(
-          <App shouldSuspend={true} text="New" textRenderDuration={6} />,
-        );
-        assertLog([
-          'App',
-          'Suspending',
-          'Suspend! [Loaded]',
-          'New',
-          'Fallback',
-        ]);
-        expect(ReactNoop).toMatchRenderedOutput('Loading...');
-        expect(onRender).toHaveBeenCalledTimes(3);
-
-        expect(onRender.mock.calls[1][2]).toBe(18);
-        expect(onRender.mock.calls[1][3]).toBe(10);
-        jest.advanceTimersByTime(1000);
-
-        assertLog(['Promise resolved [Loaded]']);
-
-        ReactNoop.flushSync();
-
-        assertLog(['Loaded']);
-        expect(ReactNoop).toMatchRenderedOutput('LoadedNew');
-        expect(onRender).toHaveBeenCalledTimes(4);
-
-        // When the suspending data is resolved and our final UI is rendered,
-        // the baseDuration should only include the 1ms re-rendering AsyncText,
-        // but the treeBaseDuration should include the full 9ms spent in the tree.
-        expect(onRender.mock.calls[3][2]).toBe(1);
-        expect(onRender.mock.calls[3][3]).toBe(9);
-      });
-
       it('properly accounts for base durations when a suspended times out in a concurrent tree', async () => {
         const Fallback = () => {
           Scheduler.log('Fallback');
@@ -536,14 +439,16 @@ describe('ReactSuspensePlaceholder', () => {
           'Suspending',
           'Suspend! [Loaded]',
           'Fallback',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspending', 'Suspend! [Loaded]', 'Text']
-            : []),
+          // pre-warming
+          'Suspending',
+          'Suspend! [Loaded]',
+          'Text',
         ]);
         // Show the fallback UI.
         expect(ReactNoop).toMatchRenderedOutput('Loading...');
-        expect(onRender).toHaveBeenCalledTimes(2);
+        expect(onRender).toHaveBeenCalledTimes(
+          gate('alwaysThrottleRetries') ? 2 : 3,
+        );
 
         jest.advanceTimersByTime(900);
 
@@ -579,15 +484,16 @@ describe('ReactSuspensePlaceholder', () => {
           'Suspend! [Loaded]',
           'Fallback',
           'Suspend! [Sibling]',
-
-          ...(gate('enableSiblingPrerendering')
-            ? ['Suspending', 'Suspend! [Loaded]', 'New', 'Suspend! [Sibling]']
-            : []),
+          // pre-warming
+          'Suspending',
+          'Suspend! [Loaded]',
+          'New',
+          'Suspend! [Sibling]',
         ]);
         expect(ReactNoop).toMatchRenderedOutput('Loading...');
 
         expect(onRender).toHaveBeenCalledTimes(
-          gate('enableSiblingPrerendering') ? 4 : 3,
+          gate('alwaysThrottleRetries') ? 4 : 5,
         );
 
         // Resolve the pending promise.
@@ -600,23 +506,17 @@ describe('ReactSuspensePlaceholder', () => {
           await waitForAll(['Suspending', 'Loaded', 'New', 'Sibling']);
         });
 
-        if (gate('enableSiblingPrerendering')) {
-          expect(onRender).toHaveBeenCalledTimes(5);
+        expect(onRender).toHaveBeenCalledTimes(
+          gate('alwaysThrottleRetries') ? 5 : 6,
+        );
 
-          // When the suspending data is resolved and our final UI is rendered,
-          // both times should include the 6ms rendering Text,
-          // the 2ms rendering Suspending, and the 1ms rendering AsyncText.
-          expect(onRender.mock.calls[4][2]).toBe(9);
-          expect(onRender.mock.calls[4][3]).toBe(9);
-        } else {
-          expect(onRender).toHaveBeenCalledTimes(4);
-
-          // When the suspending data is resolved and our final UI is rendered,
-          // both times should include the 6ms rendering Text,
-          // the 2ms rendering Suspending, and the 1ms rendering AsyncText.
-          expect(onRender.mock.calls[3][2]).toBe(9);
-          expect(onRender.mock.calls[3][3]).toBe(9);
-        }
+        // When the suspending data is resolved and our final UI is rendered,
+        // both times should include the 6ms rendering Text,
+        // the 2ms rendering Suspending, and the 1ms rendering AsyncText.
+        expect(onRender.mock.calls[4][2]).toBe(9);
+        expect(onRender.mock.calls[4][3]).toBe(
+          gate('alwaysThrottleRetries') ? 9 : 10,
+        );
       });
     });
   });

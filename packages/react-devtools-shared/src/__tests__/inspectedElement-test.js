@@ -469,7 +469,7 @@ describe('InspectedElement', () => {
     `);
   });
 
-  // See github.com/facebook/react/issues/22241#issuecomment-931299972
+  // See github.com/react/react/issues/22241#issuecomment-931299972
   it('should properly recover from a cache miss on the frontend', async () => {
     let targetRenderCount = 0;
 
@@ -582,6 +582,7 @@ describe('InspectedElement', () => {
           boolean_false={false}
           boolean_true={true}
           infinity={Infinity}
+          minus_infinity={-Infinity}
           integer_zero={0}
           integer_one={1}
           float={1.23}
@@ -604,6 +605,7 @@ describe('InspectedElement', () => {
         "infinity": Infinity,
         "integer_one": 1,
         "integer_zero": 0,
+        "minus_infinity": -Infinity,
         "nan": NaN,
         "string": "abc",
         "string_empty": "",
@@ -682,6 +684,7 @@ describe('InspectedElement', () => {
           object_with_symbol={objectWithSymbol}
           proxy={proxyInstance}
           react_element={<span />}
+          react_lazy={React.lazy(async () => ({default: 'foo'}))}
           regexp={/abc/giu}
           set={setShallow}
           set_of_sets={setOfSets}
@@ -780,9 +783,18 @@ describe('InspectedElement', () => {
           "preview_short": () => {},
           "preview_long": () => {},
         },
-        "react_element": Dehydrated {
-          "preview_short": <span />,
-          "preview_long": <span />,
+        "react_element": {
+          "key": null,
+          "props": Dehydrated {
+            "preview_short": {…},
+            "preview_long": {},
+          },
+        },
+        "react_lazy": {
+          "_payload": Dehydrated {
+            "preview_short": {…},
+            "preview_long": {_ioInfo: {…}, _result: () => {}, _status: -1},
+          },
         },
         "regexp": Dehydrated {
           "preview_short": /abc/giu,
@@ -813,6 +825,130 @@ describe('InspectedElement', () => {
         },
       }
     `);
+  });
+
+  it('should support Thenables in React 19', async () => {
+    const Example = () => null;
+
+    class SubclassedPromise extends Promise {}
+
+    const plainThenable = {then() {}};
+    const subclassedPromise = new SubclassedPromise(() => {});
+    const unusedPromise = Promise.resolve();
+    const usedFulfilledPromise = Promise.resolve();
+    const usedFulfilledRichPromise = Promise.resolve({
+      some: {
+        deeply: {
+          nested: {
+            object: {
+              string: 'test',
+              fn: () => {},
+            },
+          },
+        },
+      },
+    });
+    const usedPendingPromise = new Promise(resolve => {});
+    const usedRejectedPromise = Promise.reject(
+      new Error('test-error-do-not-surface'),
+    );
+
+    function Use({value}) {
+      React.use(value);
+    }
+
+    await utils.actAsync(() =>
+      render(
+        <>
+          <Example
+            plainThenable={plainThenable}
+            subclassedPromise={subclassedPromise}
+            unusedPromise={unusedPromise}
+            usedFulfilledPromise={usedFulfilledPromise}
+            usedFulfilledRichPromise={usedFulfilledRichPromise}
+            usedPendingPromise={usedPendingPromise}
+            usedRejectedPromise={usedRejectedPromise}
+          />
+          <React.Suspense>
+            <Use value={usedPendingPromise} />
+          </React.Suspense>
+          <React.Suspense>
+            <Use value={usedFulfilledPromise} />
+          </React.Suspense>
+          <React.Suspense>
+            <Use value={usedFulfilledRichPromise} />
+          </React.Suspense>
+          <ErrorBoundary>
+            <React.Suspense>
+              <Use value={usedRejectedPromise} />
+            </React.Suspense>
+          </ErrorBoundary>
+        </>,
+      ),
+    );
+
+    const inspectedElement = await inspectElementAtIndex(0);
+
+    expect(inspectedElement.props).toMatchInlineSnapshot(`
+      {
+        "plainThenable": Dehydrated {
+          "preview_short": Thenable,
+          "preview_long": Thenable,
+        },
+        "subclassedPromise": Dehydrated {
+          "preview_short": SubclassedPromise,
+          "preview_long": SubclassedPromise,
+        },
+        "unusedPromise": Dehydrated {
+          "preview_short": Promise,
+          "preview_long": Promise,
+        },
+        "usedFulfilledPromise": {
+          "value": undefined,
+        },
+        "usedFulfilledRichPromise": {
+          "value": Dehydrated {
+            "preview_short": {…},
+            "preview_long": {some: {…}},
+          },
+        },
+        "usedPendingPromise": Dehydrated {
+          "preview_short": pending Promise,
+          "preview_long": pending Promise,
+        },
+        "usedRejectedPromise": {
+          "reason": Dehydrated {
+            "preview_short": Error: test-error-do-not-surface,
+            "preview_long": Error: test-error-do-not-surface,
+          },
+        },
+      }
+    `);
+  });
+
+  it('should support Promises in React 18', async () => {
+    const Example = () => null;
+
+    const unusedPromise = Promise.resolve();
+
+    await utils.actAsync(() =>
+      render(
+        <>
+          <Example unusedPromise={unusedPromise} />
+        </>,
+      ),
+    );
+
+    const inspectedElement = await inspectElementAtIndex(0);
+
+    expect(inspectedElement.props).toMatchInlineSnapshot(`
+          {
+            "unusedPromise": Dehydrated {
+              "preview_short": Promise,
+              "preview_long": Promise,
+            },
+          }
+      `);
   });
 
   it('should not consume iterables while inspecting', async () => {
@@ -1996,7 +2132,7 @@ describe('InspectedElement', () => {
     `);
   });
 
-  // See github.com/facebook/react/issues/21654
+  // See github.com/react/react/issues/21654
   it('should support Proxies that dont return an iterator', async () => {
     const Example = () => null;
     const proxy = new Proxy(
@@ -2034,7 +2170,7 @@ describe('InspectedElement', () => {
   });
 
   // TODO(hoxyq): Enable this test for versions ~18, currently broken
-  // Regression test for github.com/facebook/react/issues/22099
+  // Regression test for github.com/react/react/issues/22099
   // @reactVersion <= 18.2
   // eslint-disable-next-line jest/no-disabled-tests
   it.skip('should not error when an unchanged component is re-inspected after component filters changed (legacy render)', async () => {
@@ -2096,7 +2232,7 @@ describe('InspectedElement', () => {
     `);
   });
 
-  // Regression test for github.com/facebook/react/issues/22099
+  // Regression test for github.com/react/react/issues/22099
   it('should not error when an unchanged component is re-inspected after component filters changed (createRoot)', async () => {
     const Example = () => <div />;
 

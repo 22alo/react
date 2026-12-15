@@ -244,15 +244,12 @@ describe('ReactHooks', () => {
         throw new Error('Expected to ignore the callback.');
       }),
     );
-    assertConsoleErrorDev(
-      [
-        'State updates from the useState() and useReducer() Hooks ' +
-          "don't support the second callback argument. " +
-          'To execute a side effect after rendering, ' +
-          'declare it in the component body with useEffect().',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'State updates from the useState() and useReducer() Hooks ' +
+        "don't support the second callback argument. " +
+        'To execute a side effect after rendering, ' +
+        'declare it in the component body with useEffect().',
+    ]);
     assertLog(['Count: 1']);
     expect(root).toMatchRenderedOutput('1');
   });
@@ -279,15 +276,12 @@ describe('ReactHooks', () => {
         throw new Error('Expected to ignore the callback.');
       }),
     );
-    assertConsoleErrorDev(
-      [
-        'State updates from the useState() and useReducer() Hooks ' +
-          "don't support the second callback argument. " +
-          'To execute a side effect after rendering, ' +
-          'declare it in the component body with useEffect().',
-      ],
-      {withoutStack: true},
-    );
+    assertConsoleErrorDev([
+      'State updates from the useState() and useReducer() Hooks ' +
+        "don't support the second callback argument. " +
+        'To execute a side effect after rendering, ' +
+        'declare it in the component body with useEffect().',
+    ]);
     assertLog(['Count: 1']);
     expect(root).toMatchRenderedOutput('1');
   });
@@ -864,7 +858,7 @@ describe('ReactHooks', () => {
     ]);
   });
 
-  // https://github.com/facebook/react/issues/14022
+  // https://github.com/react/react/issues/14022
   it('works with ReactDOMServer calls inside a component', async () => {
     const {useState} = React;
     function App(props) {
@@ -1236,24 +1230,20 @@ describe('ReactHooks', () => {
         'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
         'In function components, you can read it directly in the function body, ' +
         'but not inside Hooks like useReducer() or useMemo().\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Do not call Hooks inside useEffect(...), useMemo(...), or other built-in Hooks. ' +
         'You can only call Hooks at the top level of your React function. ' +
         'For more information, see https://react.dev/link/rules-of-hooks\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Context can only be read while React is rendering. ' +
         'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
         'In function components, you can read it directly in the function body, ' +
         'but not inside Hooks like useReducer() or useMemo().\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Do not call Hooks inside useEffect(...), useMemo(...), or other built-in Hooks. ' +
         'You can only call Hooks at the top level of your React function. ' +
         'For more information, see https://react.dev/link/rules-of-hooks\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
     ]);
 
     function Valid() {
@@ -1293,24 +1283,20 @@ describe('ReactHooks', () => {
         'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
         'In function components, you can read it directly in the function body, ' +
         'but not inside Hooks like useReducer() or useMemo().\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Do not call Hooks inside useEffect(...), useMemo(...), or other built-in Hooks. ' +
         'You can only call Hooks at the top level of your React function. ' +
         'For more information, see https://react.dev/link/rules-of-hooks\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Context can only be read while React is rendering. ' +
         'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
         'In function components, you can read it directly in the function body, ' +
         'but not inside Hooks like useReducer() or useMemo().\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
       'Do not call Hooks inside useEffect(...), useMemo(...), or other built-in Hooks. ' +
         'You can only call Hooks at the top level of your React function. ' +
         'For more information, see https://react.dev/link/rules-of-hooks\n' +
-        '    in App (at **)' +
-        (gate('enableOwnerStacks') ? '' : '\n    in Boundary (at **)'),
+        '    in App (at **)',
     ]);
   });
 
@@ -1597,17 +1583,15 @@ describe('ReactHooks', () => {
       useStateHelper,
     ];
 
-    if (__EXPERIMENTAL__) {
-      const useTransitionHelper = () => React.useTransition();
-      const useDeferredValueHelper = () =>
-        React.useDeferredValue(0, {timeoutMs: 1000});
+    const useTransitionHelper = () => React.useTransition();
+    const useDeferredValueHelper = () =>
+      React.useDeferredValue(0, {timeoutMs: 1000});
 
-      orderedHooks.push(useTransitionHelper);
-      orderedHooks.push(useDeferredValueHelper);
+    orderedHooks.push(useTransitionHelper);
+    orderedHooks.push(useDeferredValueHelper);
 
-      hooksInList.push(useTransitionHelper);
-      hooksInList.push(useDeferredValueHelper);
-    }
+    hooksInList.push(useTransitionHelper);
+    hooksInList.push(useDeferredValueHelper);
 
     const formatHookNamesToMatchErrorMessage = (hookNameA, hookNameB) => {
       return `use${hookNameA}${' '.repeat(24 - hookNameA.length)}${
@@ -1891,7 +1875,7 @@ describe('ReactHooks', () => {
     ]);
   });
 
-  // Regression test for https://github.com/facebook/react/issues/15057
+  // Regression test for https://github.com/react/react/issues/15057
   it('does not fire a false positive warning when previous effect unmounts the component', async () => {
     const {useState, useEffect} = React;
     let globalListener;
@@ -1942,7 +1926,7 @@ describe('ReactHooks', () => {
     ).resolves.not.toThrow();
   });
 
-  // Regression test for https://github.com/facebook/react/issues/14790
+  // Regression test for https://github.com/react/react/issues/14790
   it('does not fire a false positive warning when suspending memo', async () => {
     const {Suspense, useState} = React;
 
@@ -1980,7 +1964,7 @@ describe('ReactHooks', () => {
     expect(root).toMatchRenderedOutput('hello');
   });
 
-  // Regression test for https://github.com/facebook/react/issues/14790
+  // Regression test for https://github.com/react/react/issues/14790
   it('does not fire a false positive warning when suspending forwardRef', async () => {
     const {Suspense, useState} = React;
 
@@ -2018,7 +2002,7 @@ describe('ReactHooks', () => {
     expect(root).toMatchRenderedOutput('hello');
   });
 
-  // Regression test for https://github.com/facebook/react/issues/14790
+  // Regression test for https://github.com/react/react/issues/14790
   it('does not fire a false positive warning when suspending memo(forwardRef)', async () => {
     const {Suspense, useState} = React;
 
@@ -2056,7 +2040,7 @@ describe('ReactHooks', () => {
     expect(root).toMatchRenderedOutput('hello');
   });
 
-  // Regression test for https://github.com/facebook/react/issues/15732
+  // Regression test for https://github.com/react/react/issues/15732
   it('resets hooks when an error is thrown in the middle of a list of hooks', async () => {
     const {useEffect, useState} = React;
 
